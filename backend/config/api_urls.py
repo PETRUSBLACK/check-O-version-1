@@ -11,6 +11,7 @@ from rest_framework.routers import DefaultRouter
 from rest_framework.views import APIView
 
 from core.task_runner import RunTasksView
+from apps.finance.views import VendorBankDetailsView, VendorEarningsView
 
 
 # ============================================================================
@@ -39,6 +40,7 @@ from apps.businesses.views import (
     BusinessMemberViewSet,
     SetBusinessLocationView,
     NearbyShopsView,
+    ShopCitiesView,
     RateBusinessView,
     BusinessRatingsView,
 )
@@ -332,6 +334,8 @@ urlpatterns = [
     # which both runs the background tasks and stops the free web service falling
     # asleep. Guarded by the X-Task-Token header — see core/task_runner.py.
     path("internal/run-tasks/", RunTasksView.as_view(), name="run-tasks"),
+    path("vendor/earnings/", VendorEarningsView.as_view(), name="vendor-earnings"),
+    path("vendor/bank-details/", VendorBankDetailsView.as_view(), name="vendor-bank-details"),
 
     # Authentication
     path("auth/register/", RegisterView.as_view(), name="auth-register"),
@@ -348,6 +352,7 @@ urlpatterns = [
     path("businesses/<uuid:pk>/rate/", RateBusinessView.as_view(), name="business-rate"),
     path("businesses/<uuid:pk>/ratings/", BusinessRatingsView.as_view(), name="business-ratings"),
     path("shops/nearby/", NearbyShopsView.as_view(), name="nearby-shops"),
+    path("shops/cities/", ShopCitiesView.as_view(), name="shop-cities"),
 
     path(
         "businesses/<uuid:business_id>/branches/",

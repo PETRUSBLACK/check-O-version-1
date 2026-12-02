@@ -22,6 +22,15 @@ export interface NearbyParams {
   radius_km?: number;
   category?: string;
   product?: string;
+  /** Shops in this city, wherever the shopper is. Leave out for "near me". */
+  city?: string;
+}
+
+/** A city that has at least one live shop. */
+export interface ShopCity {
+  city: string;
+  state: string;
+  shops: number;
 }
 
 // Backend BusinessCategory values used by the Home screen tiles
@@ -62,6 +71,11 @@ export interface ShopDetail {
 export const shopsService = {
   async get(id: string): Promise<ShopDetail> {
     const { data } = await api.get<ShopDetail>(`/businesses/${id}/`);
+    return data;
+  },
+
+  async cities(): Promise<ShopCity[]> {
+    const { data } = await api.get<ShopCity[]>("/shops/cities/");
     return data;
   },
 

@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "apps.ai_assistant",
     "apps.cart",
     "apps.dining",
+    "apps.finance",
 ]
 
 MIDDLEWARE = [

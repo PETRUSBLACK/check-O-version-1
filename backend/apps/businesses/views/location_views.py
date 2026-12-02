@@ -93,6 +93,10 @@ class NearbyShopsView(APIView):
             return Response({"detail": "Invalid lat/lng."}, status=400)
 
         radius_km = float(request.query_params.get("radius_km", 10))
+        # ?city=Lagos shops in that city, wherever the shopper is standing. The
+        # distance radius is dropped (a city is the boundary), and distance is
+        # still measured from the shopper so the nearest come first.
+        city_filter = request.query_params.get("city", "").strip()
         product_query = request.query_params.get("product", "").strip()
         category_filter = request.query_params.get("category", "").strip()
 
@@ -103,11 +107,13 @@ class NearbyShopsView(APIView):
         # Filter by category if provided
         if category_filter:
             locations = locations.filter(business__category=category_filter)
+        if city_filter:
+            locations = locations.filter(city__iexact=city_filter)
 
         results = []
         for loc in locations:
             distance = _haversine_km(lat, lng, loc.latitude, loc.longitude)
-            if distance <= radius_km:
+            if city_filter or distance <= radius_km:
                 business = loc.business
 
                 # Filter by product name if provided
@@ -142,6 +148,32 @@ class NearbyShopsView(APIView):
 
         results.sort(key=lambda x: x["distance_km"])
         return Response(results)
+
+
+class ShopCitiesView(APIView):
+    """The cities that have at least one live shop, for the city picker in the app."""
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(tags=["businesses"], summary="Cities with shops")
+    def get(self, request):
+        from django.db.models import Count
+
+        rows = (
+            BusinessLocation.objects.filter(business__status=BusinessStatus.APPROVED)
+            .exclude(city="")
+            .values("city", "state")
+            .annotate(shops=Count("business", distinct=True))
+            .order_by("-shops", "city")
+        )
+        merged = {}
+        for row in rows:  # "asaba" and "Asaba" are one city
+            key = row["city"].strip().lower()
+            if key in merged:
+                merged[key]["shops"] += row["shops"]
+            else:
+                merged[key] = {"city": row["city"].strip().title(), "state": row["state"], "shops": row["shops"]}
+        return Response(sorted(merged.values(), key=lambda r: (-r["shops"], r["city"])))
 
 
 class RateBusinessView(APIView):

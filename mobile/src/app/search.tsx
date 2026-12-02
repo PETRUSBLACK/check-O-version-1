@@ -2,14 +2,16 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { CityChip } from "../components/CityPicker";
 import { stockNote } from "../components/ProductCard";
 import { Banner, EmptyState } from "../components/ui";
 import { errorMessage } from "../config/api";
 import { useStatusBar } from "../hooks/useStatusBar";
 import { productsService } from "../services/products";
+import { useCity } from "../store/city";
 import { colors, fonts, naira } from "../theme";
 
 /**
@@ -24,12 +26,27 @@ const PAUSE_MS = 350;
 /** One letter matches almost everything, which is a slow way to learn nothing. */
 const MIN_LETTERS = 2;
 
+type Sort = "match" | "price" | "-shop_rating";
+const SORTS: { value: Sort; label: string }[] = [
+  { value: "match", label: "Best match" },
+  { value: "price", label: "Cheapest" },
+  { value: "-shop_rating", label: "Best reviewed" },
+];
+
+/** A shop's review, in words a shopper can scan. */
+function reviewText(rating: number | null, count: number) {
+  return rating === null ? "No reviews yet" : `★ ${rating.toFixed(1)} (${count})`;
+}
+
 export default function Search() {
   useStatusBar("dark");
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ q?: string }>();
   const [text, setText] = useState(params.q ?? "");
   const [q, setQ] = useState(params.q ?? "");
+  const city = useCity((s) => s.city);
+  const [sort, setSort] = useState<Sort>("match");
+  const [goodOnly, setGoodOnly] = useState(false);
 
   // Search as they type, once they stop for a moment.
   useEffect(() => {
@@ -40,8 +57,14 @@ export default function Search() {
   }, [text, q]);
 
   const results = useQuery({
-    queryKey: ["search", q],
-    queryFn: () => productsService.list({ search: q }),
+    queryKey: ["search", q, city, sort, goodOnly],
+    queryFn: () =>
+      productsService.list({
+        search: q,
+        city: city ?? undefined,
+        ordering: sort === "match" ? undefined : sort,
+        min_rating: goodOnly ? 4 : undefined,
+      }),
     enabled: q.length >= MIN_LETTERS,
     // Keep the previous results on screen while the next ones load. Without this
     // the list empties on every new letter, which reads as "nothing found".
@@ -92,6 +115,29 @@ export default function Search() {
         </View>
       </View>
 
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} style={{ flexGrow: 0 }}>
+        <CityChip nullLabel="All cities" />
+        {SORTS.map((o) => (
+          <Pressable
+            key={o.value}
+            accessibilityRole="button"
+            accessibilityState={{ selected: sort === o.value }}
+            onPress={() => setSort(o.value)}
+            style={[styles.pill, sort === o.value && styles.pillOn]}
+          >
+            <Text style={[styles.pillText, sort === o.value && styles.pillTextOn]}>{o.label}</Text>
+          </Pressable>
+        ))}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: goodOnly }}
+          onPress={() => setGoodOnly((v) => !v)}
+          style={[styles.pill, goodOnly && styles.pillOn]}
+        >
+          <Text style={[styles.pillText, goodOnly && styles.pillTextOn]}>★ 4 and above</Text>
+        </Pressable>
+      </ScrollView>
+
       {tooShort ? (
         <Text style={styles.hint}>Keep typing — two letters or more.</Text>
       ) : !q ? null : results.isPending ? (
@@ -99,7 +145,15 @@ export default function Search() {
       ) : results.isError ? (
         <Banner tone="danger" icon="wifi-off">{errorMessage(results.error)}</Banner>
       ) : results.data.length === 0 ? (
-        <EmptyState icon="search" title={`No results for "${q}"`} body="Try a shorter or different word." />
+        <EmptyState
+          icon="search"
+          title={`No results for "${q}"`}
+          body={
+            city || goodOnly
+              ? "Try a shorter word, or clear the city and review filters."
+              : "Try a shorter or different word."
+          }
+        />
       ) : (
         <FlatList
           data={results.data}
@@ -138,7 +192,9 @@ export default function Search() {
                   </Text>
                   <Text style={styles.shop} numberOfLines={1}>
                     {item.business_name}
+                    {item.business_city ? ` · ${item.business_city}` : ""}
                   </Text>
+                  <Text style={styles.review}>{reviewText(item.shop_rating, item.shop_rating_count)}</Text>
                   <Text style={styles.price}>{naira(item.price)}</Text>
                   <Text style={[styles.stock, stock.tone !== "ok" && { color: colors.red }]}>{stock.text}</Text>
                 </View>
@@ -191,6 +247,12 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   name: { fontFamily: fonts.bodyBold, fontSize: 15, color: colors.ink },
+  filters: { gap: 8, alignItems: "center", paddingVertical: 2 },
+  pill: { height: 34, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white, justifyContent: "center" },
+  pillOn: { backgroundColor: colors.leaf, borderColor: colors.leaf },
+  pillText: { fontFamily: fonts.bodySemibold, fontSize: 13, color: colors.ink },
+  pillTextOn: { color: colors.white },
+  review: { fontFamily: fonts.bodyMedium, fontSize: 12.5, color: colors.saffronInk },
   shop: { fontFamily: fonts.bodyMedium, fontSize: 12.5, color: colors.leaf },
   price: { fontFamily: fonts.bodyBold, fontSize: 15, color: colors.ink },
   stock: { fontFamily: fonts.bodyMedium, fontSize: 12.5, color: colors.muted },

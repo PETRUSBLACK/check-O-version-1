@@ -4,6 +4,7 @@ from .member import BusinessMemberViewSet
 from .location_views import (
     SetBusinessLocationView,
     NearbyShopsView,
+    ShopCitiesView,
     RateBusinessView,
     BusinessRatingsView,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "BusinessMemberViewSet",
     "SetBusinessLocationView",
     "NearbyShopsView",
+    "ShopCitiesView",
     "RateBusinessView",
     "BusinessRatingsView",
 ]

@@ -7,6 +7,11 @@ export interface Product {
   id: string;
   business: string;
   business_name: string;
+  /** The city the shop is in, "" if the shop has not set one. */
+  business_city: string;
+  /** The shop's average review (1 to 5), or null if nobody has reviewed it yet. */
+  shop_rating: number | null;
+  shop_rating_count: number;
   category: string | null;
   cover_image: string | null;
   name: string;
@@ -28,7 +33,16 @@ interface Page<T> {
 
 export const productsService = {
   // GET /api/products/?search=&business=
-  async list(params: { search?: string; business?: string } = {}): Promise<Product[]> {
+  async list(
+    params: {
+      search?: string;
+      business?: string;
+      city?: string;
+      min_rating?: number;
+      /** "price" cheapest first, "-shop_rating" best reviewed first. */
+      ordering?: "price" | "-shop_rating";
+    } = {},
+  ): Promise<Product[]> {
     const { data } = await api.get<Page<Product> | Product[]>("/products/", { params });
     return Array.isArray(data) ? data : data.results;
   },

@@ -22,6 +22,8 @@ import { Banner, Button, EmptyState } from "../../components/ui";
 import { errorMessage } from "../../config/api";
 import { useStatusBar } from "../../hooks/useStatusBar";
 import { useUserLocation } from "../../hooks/useUserLocation";
+import { CityChip } from "../../components/CityPicker";
+import { useCity } from "../../store/city";
 import { shopsService } from "../../services/shops";
 import { useAuth } from "../../store/auth";
 import { colors, fonts } from "../../theme";
@@ -38,12 +40,19 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const user = useAuth((s) => s.user);
   const location = useUserLocation();
+  const city = useCity((s) => s.city);
   const [category, setCategory] = useState("");
   const [query, setQuery] = useState("");
 
   const nearby = useQuery({
-    queryKey: ["nearby", location.lat, location.lng, category],
-    queryFn: () => shopsService.nearby({ lat: location.lat, lng: location.lng, category: category || undefined }),
+    queryKey: ["nearby", location.lat, location.lng, category, city],
+    queryFn: () =>
+      shopsService.nearby({
+        lat: location.lat,
+        lng: location.lng,
+        category: category || undefined,
+        city: city ?? undefined,
+      }),
     enabled: location.ready,
   });
 
@@ -67,11 +76,13 @@ export default function Home() {
       <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.deliverTo}>{location.approximate ? "Showing shops around" : "Delivering to"}</Text>
+            <Text style={styles.deliverTo}>
+              {city ? "Shopping in" : location.approximate ? "Showing shops around" : "Delivering to"}
+            </Text>
             <View style={styles.locRow}>
               <Feather name="map-pin" size={17} color={colors.saffron} />
               <Text style={styles.locText} numberOfLines={1}>
-                {location.ready ? location.label : "Finding you…"}
+                {city ?? (location.ready ? location.label : "Finding you…")}
               </Text>
             </View>
           </View>
@@ -81,6 +92,9 @@ export default function Home() {
           {greeting()}
           {user?.first_name ? `, ${user.first_name}` : ""}
         </Text>
+        <View style={{ flexDirection: "row" }}>
+          <CityChip onDark />
+        </View>
         <View style={styles.search}>
           <Feather name="search" size={20} color={colors.muted} />
           <TextInput
@@ -97,7 +111,7 @@ export default function Home() {
       </View>
 
       <View style={styles.content}>
-        {location.approximate && location.ready ? (
+        {location.approximate && location.ready && !city ? (
           <Banner tone="warning" icon="navigation">
             Turn on location to see shops nearest to you. Showing central Asaba for now.
           </Banner>
@@ -140,7 +154,11 @@ export default function Home() {
         {/* Nearby shops */}
         <View style={styles.sectionHead}>
           <Text style={styles.sectionTitle}>
-            {activeCategory && activeCategory.value ? `${activeCategory.label} near you` : "Shops near you"}
+            {activeCategory && activeCategory.value
+              ? `${activeCategory.label} ${city ? `in ${city}` : "near you"}`
+              : city
+                ? `Shops in ${city}`
+                : "Shops near you"}
           </Text>
           {category ? (
             <Pressable accessibilityRole="button" onPress={() => setCategory("")} hitSlop={10}>

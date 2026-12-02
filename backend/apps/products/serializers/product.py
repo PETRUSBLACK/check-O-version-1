@@ -17,6 +17,9 @@ class ProductSerializer(serializers.ModelSerializer):
     uses_channel_allocation = serializers.SerializerMethodField()
     business_name = serializers.CharField(source="business.name", read_only=True)
     cover_image = serializers.SerializerMethodField()
+    business_city = serializers.SerializerMethodField()
+    shop_rating = serializers.SerializerMethodField()
+    shop_rating_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -25,6 +28,9 @@ class ProductSerializer(serializers.ModelSerializer):
             "id",
             "business",
             "business_name",
+            "business_city",
+            "shop_rating",
+            "shop_rating_count",
             "category",
             "cover_image",
             "name",
@@ -74,6 +80,17 @@ class ProductSerializer(serializers.ModelSerializer):
                 }
             )
         return attrs
+
+    def get_business_city(self, obj) -> str:
+        location = getattr(obj.business, "location", None)
+        return location.city if location else ""
+
+    def get_shop_rating(self, obj) -> float | None:
+        value = getattr(obj, "shop_rating", None)  # set by the list query; absent on a fresh create
+        return round(float(value), 1) if value is not None else None
+
+    def get_shop_rating_count(self, obj) -> int:
+        return int(getattr(obj, "shop_rating_count", 0) or 0)
 
     def get_available_stock(self, obj) -> int:
         # The model owns this rule (min of stock and allocation) — don't repeat it here.

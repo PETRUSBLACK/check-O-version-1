@@ -53,6 +53,7 @@ export default function VendorTabsLayout() {
           },
         }}
       />
+      <Tabs.Screen name="earnings" options={{ title: "Earnings", tabBarIcon: tabIcon("credit-card") }} />
       <Tabs.Screen name="products" options={{ title: "Products", tabBarIcon: tabIcon("package") }} />
       <Tabs.Screen name="shop" options={{ title: "My shop", tabBarIcon: tabIcon("home") }} />
       <Tabs.Screen name="account" options={{ title: "Account", tabBarIcon: tabIcon("user") }} />

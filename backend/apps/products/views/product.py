@@ -1,5 +1,5 @@
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from django.db.models import Prefetch, Q
+from django.db.models import Avg, Count, Prefetch, Q
 from rest_framework import permissions, status, viewsets
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
@@ -26,7 +26,7 @@ class ProductViewSet(viewsets.ModelViewSet):
     serializer_class = ProductSerializer
     filterset_fields = ("business", "is_active")
     search_fields = ("name", "description")
-    ordering_fields = ("price", "created_at", "name")
+    ordering_fields = ("price", "created_at", "name", "shop_rating")
 
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
@@ -34,9 +34,16 @@ class ProductViewSet(viewsets.ModelViewSet):
         return [permissions.AllowAny()]
 
     def get_queryset(self):
-        qs = Product.objects.select_related("business").prefetch_related(
-            Prefetch("images", queryset=ProductImage.objects.filter(is_active=True))
+        qs = (
+            Product.objects.select_related("business", "business__location")
+            .prefetch_related(Prefetch("images", queryset=ProductImage.objects.filter(is_active=True)))
+            # The shop's average review, so a shopper can compare shops by price AND rating.
+            .annotate(
+                shop_rating=Avg("business__ratings__score"),
+                shop_rating_count=Count("business__ratings", distinct=True),
+            )
         )
+        qs = self._narrow(qs)
         user = self.request.user
         if user.is_authenticated and (user.is_staff or getattr(user, "role", None) == "admin"):
             return qs.all()
@@ -48,6 +55,24 @@ class ProductViewSet(viewsets.ModelViewSet):
                 Q(business_id__in=ids) | Q(is_active=True, business__status="approved")
             ).distinct()
         return qs.filter(is_active=True, business__status="approved")
+
+    def _narrow(self, qs):
+        """
+        ?city=Lagos      only products from shops in that city
+        ?min_rating=4    only shops whose average review is at least that
+        Both are optional, and ignored if they make no sense.
+        """
+        params = self.request.query_params
+        city = params.get("city", "").strip()
+        if city:
+            qs = qs.filter(business__location__city__iexact=city)
+        try:
+            minimum = float(params.get("min_rating", ""))
+        except ValueError:
+            minimum = None
+        if minimum:
+            qs = qs.filter(shop_rating__gte=minimum)
+        return qs
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
