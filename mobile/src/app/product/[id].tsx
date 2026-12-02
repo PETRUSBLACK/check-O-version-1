@@ -176,16 +176,7 @@ export default function ProductScreen() {
                 Added {quantity} to your cart
               </Text>
             </View>
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              <Button
-                title="Add another"
-                variant="secondary"
-                style={{ flex: 1 }}
-                loading={addToCart.isPending}
-                onPress={() => addToCart.mutate()}
-              />
-              <Button title="View cart" style={{ flex: 1 }} onPress={() => router.push("/cart")} />
-            </View>
+            <Button title="View cart" icon="shopping-bag" onPress={() => router.push("/cart")} />
           </View>
         ) : (
           <Button

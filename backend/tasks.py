@@ -326,7 +326,25 @@ def run_all_hourly_tasks():
     deactivate_expired_promotions()
 
 
+def run_nightly_settlement():
+    """
+    Midnight, Lagos time: gather what each shop is owed into a payout batch.
+    The scheduler's daily tier fires this in the first 5 minutes after 00:00.
+    """
+    from apps.finance.services import run_nightly_settlement as settle
+
+    result = settle()
+    logger.info("task_run_nightly_settlement %s", result)
+    return result
+
+
 def run_all_daily_tasks():
     """Run all tasks that should execute once per day."""
+    # First, and on its own: a failed subscription renewal must not stop shops
+    # being paid, and a failed settlement must not stop subscriptions renewing.
+    try:
+        run_nightly_settlement()
+    except Exception as exc:  # noqa: BLE001
+        logger.error("task_nightly_settlement_failed error=%s", exc)
     renew_subscriptions()
     expire_unconfirmed_subscriptions()

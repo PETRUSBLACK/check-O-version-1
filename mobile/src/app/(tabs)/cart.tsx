@@ -1,7 +1,7 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PRODUCT_LOOK } from "../../components/categories";
@@ -23,6 +23,23 @@ export default function Cart() {
       cartService.setQuantity(productId, quantity),
     onSuccess: (data) => queryClient.setQueryData(["cart"], data),
   });
+
+  // The API only removes one line at a time, so clearing walks through them.
+  const clear = useMutation({
+    mutationFn: async (productIds: string[]) => {
+      let latest: CartData | undefined;
+      for (const id of productIds) latest = await cartService.remove(id);
+      return latest ?? (await cartService.get());
+    },
+    onSuccess: (data) => queryClient.setQueryData(["cart"], data),
+    onError: () => queryClient.invalidateQueries({ queryKey: ["cart"] }),
+  });
+
+  const confirmClear = (productIds: string[]) =>
+    Alert.alert("Clear your cart?", "This removes everything you added. You can't undo it.", [
+      { text: "Keep my items", style: "cancel" },
+      { text: "Clear cart", style: "destructive", onPress: () => clear.mutate(productIds) },
+    ]);
 
   const setQuantity = (productId: string, quantity: number) =>
     change.mutate({ productId, quantity });
@@ -85,6 +102,10 @@ export default function Cart() {
           </Banner>
         ) : null}
 
+        {clear.isError ? (
+          <Banner tone="danger" icon="alert-circle">{errorMessage(clear.error)}</Banner>
+        ) : null}
+
         {change.isError ? (
           <Banner tone="danger" icon="alert-circle">{errorMessage(change.error)}</Banner>
         ) : null}
@@ -121,6 +142,17 @@ export default function Cart() {
             </View>
           </View>
         ))}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Clear cart"
+          disabled={clear.isPending}
+          onPress={() => confirmClear(data.items.map((i) => i.product.id))}
+          style={({ pressed }) => [styles.clearBtn, (pressed || clear.isPending) && { opacity: 0.5 }]}
+        >
+          <Feather name="trash-2" size={15} color={colors.red} />
+          <Text style={styles.clearText}>{clear.isPending ? "Clearing…" : "Clear cart"}</Text>
+        </Pressable>
       </ScrollView>
 
       <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 14) }]}>
@@ -226,6 +258,8 @@ const styles = StyleSheet.create({
   centre: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.sand },
   page: { flex: 1, backgroundColor: colors.sand, paddingHorizontal: 20 },
   title: { fontFamily: fonts.display, fontSize: 28, color: colors.ink, letterSpacing: -0.6 },
+  clearBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingVertical: 12 },
+  clearText: { fontFamily: fonts.bodySemibold, fontSize: 14, color: colors.red },
   shopBlock: {
     backgroundColor: colors.white,
     borderRadius: 18,

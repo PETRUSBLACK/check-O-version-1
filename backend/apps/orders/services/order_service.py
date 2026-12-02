@@ -30,6 +30,28 @@ class OrderFlowError(Exception):
     pass
 
 
+def _update_the_books(order, *, void: bool = False) -> None:
+    """
+    Tell the money ledger what just happened to this order.
+
+    A problem in the ledger is logged and never allowed to block the order itself:
+    a shopper must not be unable to collect their goods because of a bookkeeping
+    error. The nightly settlement repairs anything missed here.
+    """
+    try:
+        from apps.finance import services as finance
+
+        with transaction.atomic():
+            if void:
+                finance.void_earning(order)
+            elif order.status == OrderStatus.PAID.value:
+                finance.record_paid(order)
+            elif order.status in (OrderStatus.DELIVERED.value, OrderStatus.COLLECTED.value):
+                finance.mark_payable(order)
+    except Exception:  # noqa: BLE001
+        logger.exception("finance_hook_failed order=%s status=%s", order.pk, order.status)
+
+
 class OrderPermissionError(OrderFlowError):
     """The user is not allowed to perform this action on the order."""
     pass
@@ -124,6 +146,8 @@ def transition_order_status(*, order_id: UUID, to_status: str) -> Order:
 
     order.save(update_fields=["status", "pickup_code", "pickup_deadline", "updated_at"])
 
+    _update_the_books(order)
+
     # Fire notification
     try:
         from apps.notifications.services.notification_service import notify_order_status_changed
@@ -157,6 +181,7 @@ def expire_pickup_order(*, order_id: UUID) -> Order:
 
     order.status = OrderStatus.EXPIRED.value
     order.save(update_fields=["status", "updated_at"])
+    _update_the_books(order, void=True)
 
     # Return stock to the bucket it came from (allocation or main stock)
     release_order_stock(order=order)
@@ -355,6 +380,7 @@ def _apply_cancellation(*, order: Order, by: str, user, reason: str, note: str =
     ])
 
     release_order_stock(order=order)
+    _update_the_books(order, void=True)
 
     logger.info(
         "order_cancelled order=%s by=%s reason=%s refund=%s",

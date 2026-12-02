@@ -54,7 +54,9 @@ export default function OrderDetail() {
   const look = statusLook(data);
   const refund = refundNote(data);
   const collecting = data.fulfilment_type === "pickup";
-  const showCode = collecting && data.pickup_code && data.status !== "cancelled";
+  // The code and its "collect by" date only matter while the order is waiting at the shop.
+  const showCode = collecting && !!data.pickup_code && data.status === "ready_for_pickup";
+  const wasCollected = data.status === "collected";
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.sand }}>
@@ -80,6 +82,9 @@ export default function OrderDetail() {
             <Text style={styles.placed}>Ordered {when(data.created_at)}</Text>
           </View>
           {look.detail ? <Text style={styles.detail}>{look.detail}</Text> : null}
+          {wasCollected ? (
+            <Banner tone="info" icon="check-circle">You collected this order. Thank you!</Banner>
+          ) : null}
           {refund ? <Banner tone="info" icon="refresh-cw">{refund}</Banner> : null}
         </View>
 
