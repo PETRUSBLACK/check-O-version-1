@@ -27,6 +27,9 @@ class ProductViewSet(viewsets.ModelViewSet):
     filterset_fields = ("business", "is_active")
     search_fields = ("name", "description")
     ordering_fields = ("price", "created_at", "name", "shop_rating")
+    # Newest first unless the shopper chooses a sort. Without any order, page 2 of a
+    # long list can repeat or skip products. "id" breaks ties so the order is stable.
+    ordering = ("-created_at", "id")
 
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
