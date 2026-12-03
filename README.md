@@ -1,4 +1,4 @@
-# SmartMall
+# SmartMall (Check-O)
 
 > **Location-aware multi-vendor marketplace for Nigeria and Africa.**
 > Find products in physical shops near you, compare prices, order online, track delivery.
@@ -40,7 +40,9 @@ SmartMall replaces that entire process:
 ## What Makes It Unique
 
 - **Nigeria-first** — Paystack and Flutterwave built natively, Naira prices, Nigerian market context
-- **Location-aware** — shows shops near you sorted by distance, not just any shop in the country
+- **Location-aware** — shows shops near you sorted by distance, with a city switch to look at another town
+- **Searches the whole country** — someone in Asaba can search Lagos shops, filter by city, sort by cheapest or best reviewed
+- **Check-O holds the money** — shoppers pay Check-O, shops are paid after the customer has collected the goods
 - **Physical shop discovery** — connects customers to real shops, not warehouses
 - **AI-powered** — customers talk to an AI assistant that searches real shops and recommends products in plain language including Nigerian Pidgin
 - **Vendor owned** — vendors control their shop, prices, and stock completely
@@ -54,14 +56,17 @@ SmartMall replaces that entire process:
 |---|---|
 | Backend | Django 5, Django REST Framework |
 | Realtime | Django Channels, WebSocket, Redis |
-| Database | PostgreSQL |
+| Database | PostgreSQL (Neon in production) |
 | Auth | JWT (SimpleJWT) |
-| Payments | Paystack, Flutterwave, Stripe |
+| Mobile app | React Native, Expo SDK 57 (expo-router, react-query, zustand), run in Expo Go |
+| Payments | Paystack (live path), Flutterwave, Stripe |
+| Files | Cloudinary (product photos) |
+| Scheduler | cron-job.org calling a protected endpoint every 5 minutes |
 | AI Assistant | Claude API (Anthropic) |
 | ML | scikit-learn, pandas, numpy |
 | API Docs | Swagger / ReDoc |
 | Containerisation | Docker Compose |
-| Deployment | Railway |
+| Deployment | Render (free web service) + Neon Postgres |
 
 ---
 
@@ -74,7 +79,9 @@ SmartMall replaces that entire process:
 | Phase 3 | Delivery, realtime, tracking, location, ratings, pickup | ✅ Complete |
 | Phase 4 | Monetisation — subscriptions, ads, promotions | ✅ Complete |
 | Phase 5 | AI + ML — customer assistant, smart search, demand forecast | ✅ Complete |
-| Phase 6 | Frontend — React Native customer + vendor apps | 🔄 Next |
+| Phase 6 | Mobile app — React Native (Expo) customer + vendor screens | 🔄 In progress (runs in Expo Go) |
+| Phase 7 | Money — commission, vendor earnings, nightly payout batches, admin money pages | ✅ Built, being verified live |
+| Phase 8 | Search across cities, AI chat screen, cross-town delivery | 🔄 City search done; AI chat and delivery zones next |
 
 ---
 
@@ -89,6 +96,7 @@ SmartMall replaces that entire process:
 - Real-time order tracking via WebSocket
 - Pickup code system — collect order at shop with a unique code
 - Personalised product recommendations
+- City switch on Home and Search — "Near me" or any city that has shops; filter "★ 4 and above"; sort by best match, cheapest, or best reviewed
 
 ### For Vendors
 - Register shop with physical location
@@ -100,6 +108,8 @@ SmartMall replaces that entire process:
 - Featured listings and discount promotions
 - Delivery management (vendor riders or logistics partners)
 - Real-time notifications on every order event
+- **Earnings tab** — what is ready to be paid, what is waiting for the customer to collect, what has been paid, and the list of successful payments
+- **Bank details screen** — account number (10 digits), bank and account name that payouts go to
 
 ### For the Platform
 - Multi-vendor marketplace — thousands of shops in one place
@@ -108,6 +118,8 @@ SmartMall replaces that entire process:
 - Promotions engine — vendors pay to feature their products
 - Analytics — track impressions, clicks, conversions
 - Background tasks — auto-expire pickup orders, auto-renew subscriptions
+- **Money admin pages** — commission settings, per-shop overrides, order earnings, payout batches, ledger adjustments, vendor overview
+- **Owner alerts** — Check-O staff are notified when a shopper pays and when an order is collected
 
 ---
 
@@ -140,8 +152,11 @@ smartmall/
 │   │   ├── subscriptions/  — vendor subscription plans
 │   │   ├── ads/            — promotions, featured listings
 │   │   ├── analytics/      — event tracking
+│   │   ├── finance/        — commission, order earnings, nightly payout batches, ledger, vendor earnings API
 │   │   └── ai_assistant/   — AI chat, smart search, demand forecast
+│   ├── tasks.py            — scheduled task entry points (frequent / hourly / daily)
 │   ├── core/
+│   │   ├── task_runner.py  — the protected endpoint the scheduler calls
 │   │   ├── base_models.py
 │   │   ├── constants/
 │   │   ├── exceptions/
@@ -167,7 +182,7 @@ smartmall/
 ├── ml/
 │   ├── demand/             — demand prediction model
 │   └── ranking/            — smart search ranking
-├── mobile/                 — React Native app (Phase 6)
+├── mobile/                 — Expo / React Native app (src/app screens, src/services, src/store, src/components)
 └── docs/
 ```
 
@@ -179,16 +194,19 @@ smartmall/
 |---|---|
 | Auth | Register, login, token refresh, logout, password reset |
 | Businesses | CRUD, verify, location, nearby search, ratings |
-| Products | CRUD, channel allocation |
+| Products | CRUD, channel allocation, nationwide search with `?city=`, `?min_rating=`, `ordering=price` / `-shop_rating` |
 | Cart | Add, update, remove, checkout |
 | Orders | List, detail, status transitions, pickup flow |
 | Payments | Initiate, webhooks (Paystack, Flutterwave, Stripe) |
 | Delivery | Shipments, tracking, provider management |
+| Shops | Nearby (`/api/shops/nearby/`, optional `?city=`), list of cities with shops (`/api/shops/cities/`) |
+| Vendor money | `GET /api/vendor/earnings/`, `GET/PUT /api/vendor/bank-details/` |
 | Subscriptions | Plans, subscribe, cancel, renew |
 | Ads | Promotions, featured products, discounts |
 | AI | Customer chat, vendor chat, smart search, demand forecast |
 | Notifications | List, mark read |
 | Analytics | Event tracking |
+| Internal | `/api/internal/run-tasks/` — the scheduler's door, needs the `X-Task-Token` header |
 
 Full interactive documentation at: `/api/docs/` (Swagger UI)
 
@@ -239,6 +257,81 @@ When a SmartMall customer orders 5 bags:
 ```
 
 Physical store sales never affect SmartMall availability. No overselling. No conflict between channels.
+
+---
+
+## Money: How Check-O Handles Payments
+
+Check-O is the middleman. The shopper pays Check-O (through Paystack); the shop is paid after the customer has the goods.
+
+```
+Shopper pays ──▶ Check-O holds the money ──▶ Customer collects / receives the order
+                                                   │
+                                                   ▼
+                             Order earning becomes "payable"
+                                                   │
+                                  00:00 Lagos, every night
+                                                   ▼
+                       One payout batch (Settlement) per shop per day
+                                                   │
+                          Admin pays the shop and clicks "Mark as paid"
+```
+
+### Order earning states
+
+| State | Meaning |
+|---|---|
+| waiting | Shopper has paid; the order is not yet collected or delivered |
+| payable | Collected or delivered; will go into tonight's batch |
+| settled | Included in a batch that has been paid |
+| void | Order cancelled or expired; nothing is owed |
+
+### Commission
+
+- Charged on the **goods total only** — never on the delivery fee, which goes to the shop in full.
+- Defaults (editable in Admin → Money settings): **5%**, minimum **₦100** per order, **30 days** commission-free from the day a shop is verified.
+- The minimum is never more than the goods total, and is not applied when a shop's percentage is 0.
+- Each shop can have its own percentage, free-until date or monthly fee (Admin → Shop money settings).
+- Vendor amount = goods − commission + delivery fee.
+- The defaults are created automatically the first time they are needed; opening Money settings only lets you change them.
+
+### Adjustments
+
+Negative items (a refund after the shop was already paid, a monthly fee) are recorded as ledger adjustments and taken off the shop's next payout. If an adjustment is bigger than the payout, the balance carries forward.
+
+### Safety rules
+
+- Bookkeeping never blocks an order: if the ledger fails, the order still goes through, the error is logged, and the nightly run repairs any missing earning.
+- Each shop gets at most one batch per Lagos day.
+- Payouts are made manually from the admin (bank transfer), using "Export for my bank" to get the list.
+- Payment provider fees (Paystack) are paid by Check-O out of its commission; the rates in settings are estimates to be confirmed against the Paystack dashboard.
+
+### Admin → "Money: commission and payouts"
+
+| Page | What it shows |
+|---|---|
+| Money settings | Default commission, minimum, free days, owner alert email |
+| Shop money settings | Per-shop override, free period, monthly fee, bank details |
+| Order earnings | Every order's commission and vendor amount, with its state |
+| Settlements | Payout batches; actions "Mark as paid" and "Export for my bank" |
+| Ledger adjustments | Refunds and fees taken off future payouts |
+| Vendor overview | One row per shop: payments received, waiting, payable, paid |
+
+### Vendor view
+
+The vendor app's **Earnings** tab shows the amount ready to be paid, the amount still waiting for customers to collect, what has been paid, the next payout time, a warning if bank details are missing, and the list of successful payments.
+
+---
+
+## Searching Across Cities
+
+The product search covers every approved shop in the country, not only the ones nearby.
+
+- Each result shows the shop's **city** and **rating**.
+- Choose a city with the city chip on Home or Search. "Near me" is the default; the choice is remembered while the app is open.
+- Filters: `?city=Lagos`, `?min_rating=4`. Sorting: `ordering=price` (cheapest first) or `ordering=-shop_rating` (best reviewed first).
+- Example: "cheapest hair cream in Lagos from a shop rated 4★ or above" is a single query.
+- Delivery between towns is not yet enforced; today a shop in another city is best used for buying for someone there, or collecting in person. See "What's Next".
 
 ---
 
@@ -310,6 +403,10 @@ FLUTTERWAVE_WEBHOOK_SECRET=your-webhook-secret
 STRIPE_SECRET_KEY=sk_test_xxx
 STRIPE_WEBHOOK_SECRET=whsec_xxx
 
+# Production hosting
+CLOUDINARY_URL=cloudinary://key:secret@cloud_name
+TASK_RUNNER_TOKEN=long-random-string   # the scheduler sends this as X-Task-Token
+
 # AI Assistant
 ANTHROPIC_API_KEY=sk-ant-xxx
 ```
@@ -323,25 +420,43 @@ cd backend
 python manage.py test
 ```
 
+The money module has its own tests (`apps/finance/tests/test_finance.py`) and city search has `apps/businesses/tests/test_city_search.py`. Note: SQLite ignores row locks, so also run the suite against Postgres before relying on payment code.
+
 Test coverage includes all 5 phases — auth, businesses, products, cart, orders, payments, delivery, location, ratings, pickup flow, subscriptions, promotions, AI assistant, smart search, demand forecast, and channel allocation.
 
 ---
 
-## Deployment (Railway)
+## Deployment (Render + Neon)
 
-The project is configured for Railway deployment:
+The backend runs on a free Render web service with a Neon Postgres database.
 
 ```bash
-# Push to GitHub — Railway auto-deploys
+# Push to GitHub — Render auto-deploys the new commit
 git push origin main
-
-# Live URL
-https://smartmall-production.up.railway.app/api/health/
 ```
+
+- Live API / admin: `https://checko-api.onrender.com/` (admin at `/admin/`).
+- The free instance sleeps after inactivity and can take about 50 seconds (or return 503) on the first request.
+- New migrations (such as `finance.0001_initial`) must be applied to the live database; check the deploy logs for "Applying …".
+- Product photos live on Cloudinary, because the free host wipes its disk on every deploy.
 
 ---
 
 ## Background Tasks
+
+### In production (cron-job.org)
+
+A cron-job.org job calls `/api/internal/run-tasks/` **every 5 minutes** with the header `X-Task-Token: <TASK_RUNNER_TOKEN>`. Each call runs:
+
+| Tier | When | Examples |
+|---|---|---|
+| frequent | every call | cancel unpaid orders, release held stock, settle pending payments |
+| hourly | first 5 minutes of each hour | pickup reminders, pickup expiry, promotion cleanup |
+| daily | first 5 minutes after 00:00 Lagos | subscription renewal, **nightly payout batches**, cleanup |
+
+Notes: a `200` means the call was accepted, not that every sweep settled something. The job can fail with 503 while the free instance wakes up, and cron-job.org disables a job after repeated failures — check it occasionally.
+
+### Locally
 
 Run scheduled tasks via management command:
 
@@ -376,7 +491,7 @@ Asaba/Onitsha axis, one of the busiest trade corridors in Nigeria.
 
 | Week | Goal |
 |---|---|
-| Week 1 | Deploy free on Railway, create social media pages |
+| Week 1 | Deploy free (Render + Neon), create social media pages |
 | Week 2 | First 5 vendors (personal contacts) |
 | Week 3 | First 20 test customers (WhatsApp groups) |
 | Week 4 | Fix issues, validate, prepare for live payments |
@@ -426,12 +541,17 @@ Asaba/Onitsha axis, one of the busiest trade corridors in Nigeria.
 
 ## What's Next
 
-1. ✅ Backend — complete
-2. 🔄 Deploy to Railway — in progress
-3. ⬜ React Native customer app
-4. ⬜ React Native vendor app
-5. ⬜ Launch in Asaba
-6. ⬜ Expand to Onitsha and beyond
+1. ✅ Backend — complete, deployed on Render + Neon
+2. ✅ Payments with Paystack (test mode) and the 5-minute scheduler
+3. ✅ Money module — commission, ledger, nightly batches, admin pages (verifying live)
+4. 🔄 Mobile app in Expo Go — customer and vendor flows work; Earnings, bank details and city search to be tested on a phone
+5. ⬜ AI chat screen ("which shop in Asaba has Soulmate hair cream, cheapest, good reviews?") using the existing `ai/` and `ml/` tools, aware of city
+6. ⬜ Cross-town delivery rules (per-shop delivery zones, "this shop doesn't deliver to your area")
+7. ⬜ Smaller items: browse without an account, prefill delivery address, push notifications, minimum order amount
+8. ⬜ Build the APK, switch Paystack to live keys, rotate any exposed test key
+9. ⬜ Launch with real vendors in Asaba, then Onitsha and beyond
+
+Before holding real customer money at scale, get advice from a lawyer or accountant (Paystack split payments are an alternative to holding funds yourself).
 
 ---
 
