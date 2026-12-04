@@ -547,11 +547,28 @@ Asaba/Onitsha axis, one of the busiest trade corridors in Nigeria.
 4. 🔄 Mobile app in Expo Go — customer and vendor flows work; Earnings, bank details and city search to be tested on a phone
 5. ⬜ AI chat screen ("which shop in Asaba has Soulmate hair cream, cheapest, good reviews?") using the existing `ai/` and `ml/` tools, aware of city
 6. ⬜ Cross-town delivery rules (per-shop delivery zones, "this shop doesn't deliver to your area")
-7. ⬜ Smaller items: browse without an account, prefill delivery address, push notifications, minimum order amount
-8. ⬜ Build the APK, switch Paystack to live keys, rotate any exposed test key
-9. ⬜ Launch with real vendors in Asaba, then Onitsha and beyond
+7. ⬜ **Buying for someone in Nigeria from abroad** — a person in the USA, UK or elsewhere searches Nigerian shops and pays by international card; the order is collected or delivered to the recipient in Nigeria (recipient name, phone and pickup code shared by message). Needs: confirm international cards with Paystack, a "sending to someone" checkout option, and a clear rule that delivery or pickup is inside Nigeria.
+8. ⬜ Payout detail screen, per-payout statement (CSV) and a "Query this payout" button for vendors
+9. ⬜ Smaller items: browse without an account, prefill delivery address, push notifications, minimum order amount
+10. ⬜ Build the APK, switch Paystack to live keys, rotate any exposed test key
+11. ⬜ Launch with real vendors in Asaba, then Onitsha and beyond
+
+**Other countries later:** the design allows it in stages (see "Growing beyond Nigeria" below). Nigeria comes first.
 
 Before holding real customer money at scale, get advice from a lawyer or accountant (Paystack split payments are an alternative to holding funds yourself).
+
+---
+
+## Growing Beyond Nigeria
+
+| Already in the design | Needs work before a new country |
+|---|---|
+| Shops and branches store a country; city search is not Nigeria-specific | Currency on orders, earnings, commission minimum and payouts (today the money module assumes naira) |
+| Products carry a currency field; gateway services take a currency | One payment gateway per country (Paystack covers some African markets; Stripe or Flutterwave elsewhere) |
+| Gateways are separate classes behind one base interface | Payout details beyond a 10-digit Nigerian account; local tax and licensing rules |
+| Commission, ledger and batches are per shop | Delivery zones and address formats per country |
+
+Suggested order: Nigeria, then people abroad buying for family in Nigeria, then another African market a gateway already supports, and only then markets such as the USA, where holding customers' money is regulated (Stripe Connect is the usual route).
 
 ---
 
