@@ -28,7 +28,7 @@ from .models import (
     SettlementStatus,
     VendorFinance,
 )
-from .services import mark_settlement_paid, money, vendor_summary
+from .services import mark_settlement_paid, money, sync_pending_bank_details, vendor_summary
 
 
 def naira(value) -> str:
@@ -55,6 +55,10 @@ class VendorFinanceAdmin(admin.ModelAdmin):
     @admin.display(boolean=True, description="Bank details set")
     def bank_ok(self, obj):
         return obj.has_bank_details
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        sync_pending_bank_details(obj.business)
 
 
 # ─── Earnings and adjustments ─────────────────────────────────────────────────
@@ -153,6 +157,11 @@ class SettlementAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return False
 
+    def changelist_view(self, request, extra_context=None):
+        # Bring unpaid batches up to date with any bank details added since.
+        sync_pending_bank_details()
+        return super().changelist_view(request, extra_context)
+
     @admin.display(description="Gross")
     def gross(self, obj):
         return naira(obj.gross_amount)
@@ -193,6 +202,8 @@ class SettlementAdmin(admin.ModelAdmin):
 
     @admin.action(description="Export for my bank (spreadsheet)")
     def export_for_bank(self, request, queryset):
+        sync_pending_bank_details()
+        queryset = queryset.model.objects.filter(pk__in=queryset.values_list("pk", flat=True))
         response = HttpResponse(content_type="text/csv")
         response["Content-Disposition"] = 'attachment; filename="checko-payouts.csv"'
         writer = csv.writer(response)

@@ -365,6 +365,31 @@ def run_nightly_settlement(now=None) -> dict:
     return {"batches": len(made), "total": str(total), "backfilled": backfilled}
 
 
+def sync_pending_bank_details(business=None) -> int:
+    """
+    A batch copies the shop's bank details when it is made. If the shop adds or
+    corrects them afterwards, batches still waiting to be paid are brought up to
+    date, so the admin never has to pay a batch with a blank account. Paid
+    batches are never touched: they stay as they were when the money was sent.
+    Returns how many batches changed.
+    """
+    from .models import Settlement, SettlementStatus
+    pending = Settlement.objects.filter(status=SettlementStatus.PENDING).select_related("business")
+    if business is not None:
+        pending = pending.filter(business=business)
+    changed = 0
+    for batch in pending:
+        profile = VendorFinance.objects.filter(business_id=batch.business_id).first()
+        if not (profile and profile.has_bank_details):
+            continue
+        wanted = (profile.bank_name, profile.account_number, profile.account_name)
+        if (batch.bank_name, batch.account_number, batch.account_name) != wanted:
+            batch.bank_name, batch.account_number, batch.account_name = wanted
+            batch.save(update_fields=["bank_name", "account_number", "account_name", "updated_at"])
+            changed += 1
+    return changed
+
+
 def mark_settlement_paid(settlement, reference: str = "") -> Settlement:
     """You have transferred the money. Record it, and tell the shop."""
     with transaction.atomic():

@@ -9,7 +9,7 @@ from apps.businesses.models import Business
 from core.permissions import IsVendorOrAdmin
 
 from .models import EarningState, OrderEarning, Settlement
-from .services import next_payout_at, vendor_summary, vendor_finance
+from .services import next_payout_at, sync_pending_bank_details, vendor_summary, vendor_finance
 
 RECENT = 100
 
@@ -115,4 +115,5 @@ class VendorBankDetailsView(APIView):
         for field, value in ser.validated_data.items():
             setattr(profile, field, value.strip() if isinstance(value, str) else value)
         profile.save()
+        sync_pending_bank_details(shop)
         return Response(self._shape(profile))

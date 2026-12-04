@@ -169,6 +169,34 @@ class SettlementTest(Base):
         self.assertEqual(waiting.earning.state, EarningState.WAITING)
         self.assertEqual(done.earning.state, EarningState.SETTLED)
 
+    def test_bank_details_added_after_the_batch_reach_an_unpaid_batch(self):
+        self.collect(self.paid_order())
+        finance.run_nightly_settlement()
+        batch = Settlement.objects.get()
+        self.assertEqual(batch.account_number, "")
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        res = api.put("/api/vendor/bank-details/", {
+            "bank_name": "GTBank", "account_number": "0123456789", "account_name": "Shop Alpha",
+        }, format="json")
+        self.assertEqual(res.status_code, 200)
+        batch.refresh_from_db()
+        self.assertEqual(batch.account_number, "0123456789")
+        self.assertEqual(batch.bank_name, "GTBank")
+
+    def test_a_paid_batch_keeps_the_bank_it_was_paid_to(self):
+        self.collect(self.paid_order())
+        finance.run_nightly_settlement()
+        batch = Settlement.objects.get()
+        finance.mark_settlement_paid(batch)
+        api = APIClient()
+        api.force_authenticate(self.owner)
+        api.put("/api/vendor/bank-details/", {
+            "bank_name": "GTBank", "account_number": "0123456789", "account_name": "Shop Alpha",
+        }, format="json")
+        batch.refresh_from_db()
+        self.assertEqual(batch.account_number, "")
+
     def test_running_it_twice_never_pays_anything_twice(self):
         self.collect(self.paid_order())
         finance.run_nightly_settlement()
