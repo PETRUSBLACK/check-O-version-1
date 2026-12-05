@@ -82,6 +82,7 @@ SmartMall replaces that entire process:
 | Phase 6 | Mobile app — React Native (Expo) customer + vendor screens | 🔄 In progress (runs in Expo Go) |
 | Phase 7 | Money — commission, vendor earnings, nightly payout batches, admin money pages | ✅ Built, being verified live |
 | Phase 8 | Search across cities, AI chat screen, cross-town delivery | 🔄 City search done; AI chat and delivery zones next |
+| Phase 9 | Services and salon tool — staff, commission, till, bookings | 🔄 Till, staff, services and commission built; testing |
 
 ---
 
@@ -153,6 +154,7 @@ smartmall/
 │   │   ├── ads/            — promotions, featured listings
 │   │   ├── analytics/      — event tracking
 │   │   ├── finance/        — commission, order earnings, nightly payout batches, ledger, vendor earnings API
+│   │   ├── salon/          — salon till: staff, services, per-staff commission, daily takings (isolated from orders/finance)
 │   │   └── ai_assistant/   — AI chat, smart search, demand forecast
 │   ├── tasks.py            — scheduled task entry points (frequent / hourly / daily)
 │   ├── core/
@@ -201,6 +203,7 @@ smartmall/
 | Delivery | Shipments, tracking, provider management |
 | Shops | Nearby (`/api/shops/nearby/`, optional `?city=`), list of cities with shops (`/api/shops/cities/`) |
 | Vendor money | `GET /api/vendor/earnings/`, `GET/PUT /api/vendor/bank-details/` |
+| Salon (owner only) | `/api/salon/profile/`, `staff/`, `staff/<id>/commissions/`, `services/`, `jobs/`, `jobs/<id>/void/`, `summary/` |
 | Subscriptions | Plans, subscribe, cancel, renew |
 | Ads | Promotions, featured products, discounts |
 | AI | Customer chat, vendor chat, smart search, demand forecast |
@@ -332,6 +335,39 @@ The product search covers every approved shop in the country, not only the ones 
 - Filters: `?city=Lagos`, `?min_rating=4`. Sorting: `ordering=price` (cheapest first) or `ordering=-shop_rating` (best reviewed first).
 - Example: "cheapest hair cream in Lagos from a shop rated 4★ or above" is a single query.
 - Delivery between towns is not yet enforced; today a shop in another city is best used for buying for someone there, or collecting in person. See "What's Next".
+
+---
+
+## Salon Tool (Services)
+
+For salons, barbers and other service businesses. It is a business tool for the shop owner, kept separate from the marketplace's orders and money.
+
+**Built (phase 1):**
+- Staff list; each staff member gets their own commission: a usual rate plus an optional rate for any service. A specific service rate wins over the usual rate.
+- Services with a price and duration.
+- The till ("New sale"): one or more services (with who did each), optional products, discounts by editing the price, and a split payment across cash, transfer and card. Payments must add up exactly to the total.
+- Commission is worked out on the **service price only** (products earn none unless the owner sets a product rate) and **stored on each job**, so changing a rate never rewrites old sales.
+- Sales are never deleted. They can be voided with a reason and then stop counting.
+- Daily summary: takings by payment method and by staff, commission owed to staff, what the salon keeps.
+- Till settings: cash on or off, and the salon's account shown to customers who pay by transfer.
+- Privacy: only the salon's owner can read its staff, rates and takings through the API; the platform admin pages are read-only.
+- The mobile app shows a **Salon** tab for shops in the "Beauty & Salon" category.
+
+**Planned:**
+- Phase 2: daily close (expected cash against counted cash), staff owed and paid, expenses and profit, trail of edits.
+- Phase 3: a login for each staff member showing only their own jobs and commission, and an owner's phone view of today.
+- Phase 4: services shown in the marketplace, booking with time slots, walk-in blocking, reminders, deposits and cancellation rules.
+
+### How Check-O earns from salons
+
+| Money | Check-O's share |
+|---|---|
+| Marketplace booking paid through Check-O | The normal marketplace commission (5%, with the minimum and the free period) |
+| Till payment made through Check-O ("Pay with Check-O": a Paystack QR or link at the till, held and paid out at midnight) | **3%** (planned) |
+| Cash at the till | None |
+| The salon tool itself | A monthly fee, **waived when about 70% or more of the salon's takings go through Check-O** (planned) |
+
+Paystack's fee is roughly 1.5% plus ₦100 (confirm the current rate), so a rate below about 2.5% would leave nothing after it. Direct transfers to the salon's own account are allowed for now but earn Check-O nothing; "Pay with Check-O" is meant to replace them.
 
 ---
 
@@ -548,10 +584,11 @@ Asaba/Onitsha axis, one of the busiest trade corridors in Nigeria.
 5. ⬜ AI chat screen ("which shop in Asaba has Soulmate hair cream, cheapest, good reviews?") using the existing `ai/` and `ml/` tools, aware of city
 6. ⬜ Cross-town delivery rules (per-shop delivery zones, "this shop doesn't deliver to your area")
 7. ⬜ **Buying for someone in Nigeria from abroad** — a person in the USA, UK or elsewhere searches Nigerian shops and pays by international card; the order is collected or delivered to the recipient in Nigeria (recipient name, phone and pickup code shared by message). Needs: confirm international cards with Paystack, a "sending to someone" checkout option, and a clear rule that delivery or pickup is inside Nigeria.
-8. ⬜ Payout detail screen, per-payout statement (CSV) and a "Query this payout" button for vendors
-9. ⬜ Smaller items: browse without an account, prefill delivery address, push notifications, minimum order amount
-10. ⬜ Build the APK, switch Paystack to live keys, rotate any exposed test key
-11. ⬜ Launch with real vendors in Asaba, then Onitsha and beyond
+8. ⬜ **Salon tool, remaining phases** (see "Salon Tool"), then **Pay with Check-O at the till** (Paystack QR/link, 3% on till payments, monthly fee waived at about 70% digital)
+9. ⬜ Payout detail screen, per-payout statement (CSV) and a "Query this payout" button for vendors
+10. ⬜ Smaller items: browse without an account, prefill delivery address, push notifications, minimum order amount
+11. ⬜ Build the APK, switch Paystack to live keys, rotate any exposed test key
+12. ⬜ Launch with real vendors in Asaba, then Onitsha and beyond
 
 **Other countries later:** the design allows it in stages (see "Growing beyond Nigeria" below). Nigeria comes first.
 

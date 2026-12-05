@@ -5,6 +5,7 @@ import { ColorValue } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ordersService } from "../../services/orders";
+import { vendorService } from "../../services/vendor";
 import { needsAction } from "../../services/vendor";
 import { colors, fonts } from "../../theme";
 
@@ -21,6 +22,10 @@ export default function VendorTabsLayout() {
   // looking, that something is waiting for them.
   const orders = useQuery({ queryKey: ["vendor-orders"], queryFn: ordersService.list });
   const waiting = (orders.data ?? []).filter(needsAction).length;
+
+  // Only a salon (category "Beauty & Salon") gets the Salon tab.
+  const shops = useQuery({ queryKey: ["my-shops"], queryFn: vendorService.myShops });
+  const isSalon = (shops.data ?? []).some((s) => s.category === "beauty");
 
   return (
     <Tabs
@@ -52,6 +57,10 @@ export default function VendorTabsLayout() {
             fontFamily: fonts.bodyBold,
           },
         }}
+      />
+      <Tabs.Screen
+        name="salon"
+        options={{ title: "Salon", tabBarIcon: tabIcon("scissors"), href: isSalon ? undefined : null }}
       />
       <Tabs.Screen name="earnings" options={{ title: "Earnings", tabBarIcon: tabIcon("credit-card") }} />
       <Tabs.Screen name="products" options={{ title: "Products", tabBarIcon: tabIcon("package") }} />
