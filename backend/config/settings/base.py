@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "apps.cart",
     "apps.dining",
     "apps.finance",
+    "apps.salon",
 ]
 
 MIDDLEWARE = [

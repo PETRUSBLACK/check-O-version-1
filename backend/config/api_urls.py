@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 
 from core.task_runner import RunTasksView
 from apps.finance.views import VendorBankDetailsView, VendorEarningsView
+from apps.salon.urls import urlpatterns as salon_urlpatterns
 
 
 # ============================================================================
@@ -457,3 +458,6 @@ urlpatterns = [
     # Router
     path("", include(router.urls)),
 ]
+
+# Salon till and staff tools (apps/salon) — private to each salon's owner.
+urlpatterns += salon_urlpatterns
