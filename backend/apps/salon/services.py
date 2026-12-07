@@ -2,12 +2,16 @@
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Count, Sum
 from django.utils import timezone
 
 from .models import (
-    Job, JobLine, JobPayment, JobStatus, LineKind, PaymentMethod, SalonProfile, Service, Staff, StaffCommission,
+    ActivityEntry, DailyClose, Expense, ExpenseCategory, Job, JobLine, JobPayment, JobStatus, LineKind, PaymentMethod,
+    SalonProfile, Service, Staff, StaffCommission, StaffPayout,
 )
 
 LAGOS = dt_timezone(timedelta(hours=1))
@@ -140,6 +144,7 @@ def void_job(*, job: Job, user, reason: str) -> Job:
     job.voided_by = user
     job.void_reason = reason
     job.save(update_fields=["status", "voided_at", "voided_by", "void_reason", "updated_at"])
+    log_activity(job.salon, user, "sale_voided", f"₦{job.total:,.2f} sale voided: {reason}")
     return job
 
 
@@ -175,4 +180,283 @@ def day_summary(salon, day: date | None = None) -> dict:
         "commission_owed_to_staff": commission,
         "salon_keeps": money(total - commission),
         "staff": staff_rows,
+    }
+
+
+# ─── Activity trail ───────────────────────────────────────────────────────────
+
+def log_activity(salon, user, action: str, detail: str = "") -> None:
+    """Record what happened and who did it. Never raises: the trail must not stop real work."""
+    try:
+        ActivityEntry.objects.create(salon=salon, user=user if getattr(user, "pk", None) else None, action=action, detail=detail[:255])
+    except Exception:  # pragma: no cover - defensive
+        pass
+
+
+# ─── Staff earnings and pay ───────────────────────────────────────────────────
+
+def staff_balance(staff: Staff) -> dict:
+    """What a staff member has earned, been paid, and is still owed. Voided jobs do not count."""
+    earned = JobLine.objects.filter(staff=staff, job__status=JobStatus.DONE).aggregate(t=Sum("commission_amount"))["t"] or Decimal("0")
+    paid = StaffPayout.objects.filter(staff=staff).aggregate(t=Sum("amount"))["t"] or Decimal("0")
+    return {"earned": money(earned), "paid": money(paid), "owed": money(Decimal(earned) - Decimal(paid))}
+
+
+@transaction.atomic
+def pay_staff(*, salon, staff: Staff, amount, method: str, note: str, user) -> StaffPayout:
+    if staff.salon_id != salon.pk:
+        raise SalonError("That staff member belongs to a different salon.")
+    if method not in PaymentMethod.values:
+        raise SalonError("Payment must be cash, transfer or card.")
+    amount = money(amount or 0)
+    if amount <= 0:
+        raise SalonError("Enter an amount more than zero.")
+    owed = staff_balance(staff)["owed"]
+    if amount > owed:
+        raise SalonError(f"{staff.name} is owed ₦{owed:,.2f}. You cannot pay more than that.")
+    payout = StaffPayout.objects.create(salon=salon, staff=staff, amount=amount, method=method, note=note.strip(), paid_by=user)
+    log_activity(salon, user, "staff_paid", f"Paid {staff.name} ₦{amount:,.2f} ({method})")
+    return payout
+
+
+def staff_overview(salon) -> dict:
+    rows = []
+    for staff in Staff.objects.filter(salon=salon, is_active=True):
+        rows.append({"staff": str(staff.pk), "name": staff.name, **staff_balance(staff)})
+    return {"staff": rows, "total_owed": money(sum((r["owed"] for r in rows), Decimal("0")))}
+
+
+# ─── Expenses ─────────────────────────────────────────────────────────────────
+
+@transaction.atomic
+def add_expense(*, salon, user, amount, category: str, description: str, method: str, spent_on: date | None = None) -> Expense:
+    spent_on = spent_on or today_lagos()
+    if spent_on > today_lagos():
+        raise SalonError("An expense cannot be dated in the future.")
+    if category not in ExpenseCategory.values:
+        raise SalonError("Choose a category for the expense.")
+    if method not in PaymentMethod.values:
+        raise SalonError("Choose how it was paid: cash, transfer or card.")
+    amount = money(amount or 0)
+    if amount <= 0:
+        raise SalonError("Enter an amount more than zero.")
+    expense = Expense.objects.create(
+        salon=salon, spent_on=spent_on, category=category, description=description.strip(), amount=amount,
+        method=method, recorded_by=user,
+    )
+    log_activity(salon, user, "expense_added", f"₦{amount:,.2f} {category}: {description.strip()}")
+    return expense
+
+
+@transaction.atomic
+def void_expense(*, expense: Expense, user, reason: str) -> Expense:
+    reason = (reason or "").strip()
+    if not reason:
+        raise SalonError("Say why the expense is being voided.")
+    expense = Expense.objects.select_for_update().get(pk=expense.pk)
+    if expense.status == JobStatus.VOID:
+        raise SalonError("That expense is already voided.")
+    expense.status = JobStatus.VOID
+    expense.void_reason = reason
+    expense.voided_at = timezone.now()
+    expense.save(update_fields=["status", "void_reason", "voided_at", "updated_at"])
+    log_activity(expense.salon, user, "expense_voided", f"₦{expense.amount:,.2f} expense voided: {reason}")
+    return expense
+
+
+# ─── Daily close ──────────────────────────────────────────────────────────────
+
+def close_preview(salon, day: date | None = None) -> dict:
+    """What the drawer should hold at the end of the day, and how it is worked out."""
+    day = day or today_lagos()
+    start, end = lagos_day_bounds(day)
+    cash_in = JobPayment.objects.filter(
+        job__salon=salon, job__status=JobStatus.DONE, job__created_at__gte=start, job__created_at__lt=end,
+        method=PaymentMethod.CASH,
+    ).aggregate(t=Sum("amount"))["t"] or Decimal("0")
+    cash_expenses = Expense.objects.filter(
+        salon=salon, status=JobStatus.DONE, spent_on=day, method=PaymentMethod.CASH,
+    ).aggregate(t=Sum("amount"))["t"] or Decimal("0")
+    cash_staff = StaffPayout.objects.filter(
+        salon=salon, method=PaymentMethod.CASH, created_at__gte=start, created_at__lt=end,
+    ).aggregate(t=Sum("amount"))["t"] or Decimal("0")
+    expected = money(Decimal(cash_in) - Decimal(cash_expenses) - Decimal(cash_staff))
+
+    summary = day_summary(salon, day)
+    existing = DailyClose.objects.filter(salon=salon, day=day).first()
+    return {
+        "date": day.isoformat(),
+        "cash_sales": money(cash_in),
+        "cash_expenses": money(cash_expenses),
+        "cash_paid_to_staff": money(cash_staff),
+        "expected_cash": expected,
+        # Transfers and card cannot be counted in a drawer, so list them to check against statements.
+        "transfer_to_check": summary["by_method"]["transfer"],
+        "card_to_check": summary["by_method"]["card"],
+        "closed": None if existing is None else {
+            "counted_cash": money(existing.counted_cash), "difference": money(existing.difference), "note": existing.note,
+        },
+    }
+
+
+@transaction.atomic
+def close_day(*, salon, user, day: date | None, counted_cash, note: str = "") -> DailyClose:
+    day = day or today_lagos()
+    if day > today_lagos():
+        raise SalonError("You cannot close a day that has not happened yet.")
+    counted = money(counted_cash if counted_cash is not None else -1)
+    if counted < 0:
+        raise SalonError("Enter the cash you counted. It cannot be negative.")
+    expected = close_preview(salon, day)["expected_cash"]
+    difference = money(counted - expected)
+    note = (note or "").strip()
+    if difference != 0 and not note:
+        raise SalonError(f"The cash is {'short' if difference < 0 else 'over'} by ₦{abs(difference):,.2f}. Say why before closing.")
+    close, _ = DailyClose.objects.update_or_create(
+        salon=salon, day=day,
+        defaults=dict(expected_cash=expected, counted_cash=counted, difference=difference, note=note, closed_by=user),
+    )
+    log_activity(salon, user, "day_closed", f"{day.isoformat()}: expected ₦{expected:,.2f}, counted ₦{counted:,.2f}, difference ₦{difference:,.2f}")
+    return close
+
+
+# ─── Report: takings, commission, expenses, profit ────────────────────────────
+
+def month_start(day: date) -> date:
+    return day.replace(day=1)
+
+
+def report(salon, start_day: date | None = None, end_day: date | None = None) -> dict:
+    """Takings, commission, expenses and profit for a range of Lagos days (both ends included)."""
+    end_day = end_day or today_lagos()
+    start_day = start_day or month_start(end_day)
+    if start_day > end_day:
+        raise SalonError("The start date is after the end date.")
+    if (end_day - start_day).days > 366:
+        raise SalonError("Choose a range of one year or less.")
+    start, _ = lagos_day_bounds(start_day)
+    _, end = lagos_day_bounds(end_day)
+
+    jobs = Job.objects.filter(salon=salon, status=JobStatus.DONE, created_at__gte=start, created_at__lt=end)
+    lines = JobLine.objects.filter(job__in=jobs)
+
+    takings = money(jobs.aggregate(t=Sum("total"))["t"] or 0)
+    commission = money(lines.aggregate(t=Sum("commission_amount"))["t"] or 0)
+    by_method = {m: Decimal("0.00") for m in PaymentMethod.values}
+    for row in JobPayment.objects.filter(job__in=jobs).values("method").annotate(t=Sum("amount")):
+        by_method[row["method"]] = money(row["t"])
+
+    expenses = Expense.objects.filter(salon=salon, status=JobStatus.DONE, spent_on__gte=start_day, spent_on__lte=end_day)
+    expense_total = money(expenses.aggregate(t=Sum("amount"))["t"] or 0)
+    expense_rows = [
+        {"category": r["category"], "total": money(r["t"])}
+        for r in expenses.values("category").annotate(t=Sum("amount")).order_by("-t")
+    ]
+
+    staff_rows = [
+        {"staff": str(r["staff_id"]), "name": r["staff__name"], "sales": money(r["sales"]), "commission": money(r["commission"])}
+        for r in lines.filter(staff__isnull=False).values("staff_id", "staff__name")
+        .annotate(sales=Sum("line_total"), commission=Sum("commission_amount")).order_by("-sales")
+    ]
+    service_rows = [
+        {"name": r["description"], "count": r["n"], "revenue": money(r["revenue"])}
+        for r in lines.filter(kind=LineKind.SERVICE).values("description")
+        .annotate(n=Sum("quantity"), revenue=Sum("line_total")).order_by("-revenue")[:10]
+    ]
+
+    salon_keeps = money(takings - commission)
+    return {
+        "from": start_day.isoformat(),
+        "to": end_day.isoformat(),
+        "sales": jobs.count(),
+        "takings": takings,
+        "by_method": by_method,
+        "commission": commission,
+        "salon_keeps": salon_keeps,
+        "expenses": expense_total,
+        "profit": money(salon_keeps - expense_total),
+        "expenses_by_category": expense_rows,
+        "staff": staff_rows,
+        "top_services": service_rows,
+    }
+
+
+# ─── Staff logins ─────────────────────────────────────────────────────────────
+
+@transaction.atomic
+def give_staff_login(*, salon, staff: Staff, email: str, password: str, user) -> Staff:
+    """
+    Create (or reset) the login a staff member uses to see their own jobs and commission.
+    They can see nothing else: not other staff, not takings, not rates.
+    """
+    from apps.users.models import UserRole
+
+    User = get_user_model()
+    if staff.salon_id != salon.pk:
+        raise SalonError("That staff member belongs to a different salon.")
+    email = (email or "").strip().lower()
+    if "@" not in email:
+        raise SalonError("Enter a valid email address.")
+    try:
+        validate_password(password)
+    except DjangoValidationError as exc:
+        raise SalonError(" ".join(exc.messages))
+
+    if staff.user_id:
+        login = staff.user
+        if login.email != email and User.objects.filter(email__iexact=email).exclude(pk=login.pk).exists():
+            raise SalonError("Another account already uses that email.")
+        login.email = email
+        login.set_password(password)
+        login.is_active = True
+        login.save()
+        log_activity(salon, user, "staff_login_reset", f"Login reset for {staff.name}")
+        return staff
+
+    if User.objects.filter(email__iexact=email).exists():
+        raise SalonError("Another account already uses that email.")
+    parts = staff.name.split(" ", 1)
+    login = User.objects.create_user(
+        email=email, password=password, role=UserRole.SALON_STAFF,
+        first_name=parts[0], last_name=parts[1] if len(parts) > 1 else "",
+    )
+    staff.user = login
+    staff.save(update_fields=["user", "updated_at"])
+    log_activity(salon, user, "staff_login_created", f"Login created for {staff.name}")
+    return staff
+
+
+def staff_dashboard(staff: Staff) -> dict:
+    """Everything a staff member may see: their own jobs, commission, and what they are owed."""
+    today = today_lagos()
+    start, end = lagos_day_bounds(today)
+    m_start, _ = lagos_day_bounds(month_start(today))
+
+    mine = JobLine.objects.filter(staff=staff, job__status=JobStatus.DONE)
+    today_lines = mine.filter(job__created_at__gte=start, job__created_at__lt=end)
+    month_lines = mine.filter(job__created_at__gte=m_start, job__created_at__lt=end)
+
+    def totals(qs):
+        agg = qs.aggregate(sales=Sum("line_total"), commission=Sum("commission_amount"), n=Count("id"))
+        return {"sales": money(agg["sales"] or 0), "commission": money(agg["commission"] or 0), "lines": agg["n"] or 0}
+
+    recent = [
+        {
+            "id": str(l.pk), "when": l.job.created_at, "description": l.description, "quantity": l.quantity,
+            "line_total": money(l.line_total), "commission_percent": l.commission_percent, "commission_amount": money(l.commission_amount),
+        }
+        for l in mine.select_related("job").order_by("-job__created_at")[:40]
+    ]
+    payouts = [
+        {"id": str(p.pk), "when": p.created_at, "amount": money(p.amount), "method": p.method, "note": p.note}
+        for p in StaffPayout.objects.filter(staff=staff).order_by("-created_at")[:20]
+    ]
+    return {
+        "name": staff.name,
+        "salon": staff.salon.name,
+        "today": totals(today_lines),
+        "this_month": totals(month_lines),
+        "balance": staff_balance(staff),
+        "recent": recent,
+        "payouts": payouts,
     }

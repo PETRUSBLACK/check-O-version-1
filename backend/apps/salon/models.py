@@ -157,3 +157,73 @@ class JobPayment(UUIDTimeStampedModel):
 
     class Meta:
         ordering = ("created_at",)
+
+
+class ExpenseCategory(models.TextChoices):
+    RENT = "rent", "Rent"
+    STOCK = "stock", "Stock and products"
+    SUPPLIES = "supplies", "Supplies"
+    POWER = "power", "Power and fuel"
+    TRANSPORT = "transport", "Transport"
+    OTHER = "other", "Other"
+
+
+class Expense(UUIDTimeStampedModel):
+    """Money the salon spent. Like sales, an expense is voided, never deleted."""
+
+    salon = models.ForeignKey("businesses.Business", on_delete=models.PROTECT, related_name="salon_expenses")
+    spent_on = models.DateField(db_index=True)
+    category = models.CharField(max_length=12, choices=ExpenseCategory.choices, default=ExpenseCategory.OTHER)
+    description = models.CharField(max_length=160, blank=True)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    method = models.CharField(max_length=10, choices=PaymentMethod.choices, default=PaymentMethod.CASH)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    status = models.CharField(max_length=10, choices=JobStatus.choices, default=JobStatus.DONE, db_index=True)
+    void_reason = models.CharField(max_length=255, blank=True)
+    voided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-spent_on", "-created_at")
+
+
+class StaffPayout(UUIDTimeStampedModel):
+    """Commission actually paid to a staff member. Owed = earned minus what is here."""
+
+    salon = models.ForeignKey("businesses.Business", on_delete=models.PROTECT, related_name="salon_payouts")
+    staff = models.ForeignKey(Staff, on_delete=models.PROTECT, related_name="payouts")
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    method = models.CharField(max_length=10, choices=PaymentMethod.choices, default=PaymentMethod.CASH)
+    note = models.CharField(max_length=255, blank=True)
+    paid_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ("-created_at",)
+
+
+class DailyClose(UUIDTimeStampedModel):
+    """End of day: the cash the till expected against the cash actually counted."""
+
+    salon = models.ForeignKey("businesses.Business", on_delete=models.PROTECT, related_name="salon_closes")
+    day = models.DateField()
+    expected_cash = models.DecimalField(max_digits=12, decimal_places=2)
+    counted_cash = models.DecimalField(max_digits=12, decimal_places=2)
+    difference = models.DecimalField(max_digits=12, decimal_places=2, help_text="Counted minus expected. Negative means cash is missing.")
+    note = models.CharField(max_length=255, blank=True)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ("-day",)
+        constraints = [models.UniqueConstraint(fields=["salon", "day"], name="one_close_per_salon_per_day")]
+
+
+class ActivityEntry(UUIDTimeStampedModel):
+    """A trail of what changed and who changed it. Entries are never edited or removed."""
+
+    salon = models.ForeignKey("businesses.Business", on_delete=models.CASCADE, related_name="salon_activity")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    action = models.CharField(max_length=40, db_index=True)
+    detail = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        verbose_name_plural = "Activity"

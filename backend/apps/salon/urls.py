@@ -12,4 +12,12 @@ urlpatterns = [
     path("salon/jobs/", views.JobListView.as_view(), name="salon-jobs"),
     path("salon/jobs/<uuid:pk>/void/", views.JobVoidView.as_view(), name="salon-job-void"),
     path("salon/summary/", views.SummaryView.as_view(), name="salon-summary"),
+    path("salon/close/", views.CloseView.as_view(), name="salon-close"),
+    path("salon/expenses/", views.ExpenseListView.as_view(), name="salon-expenses"),
+    path("salon/expenses/<uuid:pk>/void/", views.ExpenseVoidView.as_view(), name="salon-expense-void"),
+    path("salon/pay/", views.PayView.as_view(), name="salon-pay"),
+    path("salon/report/", views.ReportView.as_view(), name="salon-report"),
+    path("salon/activity/", views.ActivityView.as_view(), name="salon-activity"),
+    path("salon/staff/<uuid:pk>/login/", views.StaffLoginView.as_view(), name="salon-staff-login"),
+    path("salon/my/", views.MyDashboardView.as_view(), name="salon-my"),
 ]

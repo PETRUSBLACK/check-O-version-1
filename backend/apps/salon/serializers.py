@@ -92,3 +92,68 @@ class JobOutSerializer(serializers.ModelSerializer):
             "id", "created_at", "customer_name", "customer_phone", "note", "total", "status",
             "void_reason", "voided_at", "lines", "payments",
         )
+
+
+# ─── Phase 2 and 3 ────────────────────────────────────────────────────────────
+
+from .models import ActivityEntry, DailyClose, Expense, StaffPayout  # noqa: E402
+
+
+class ExpenseInSerializer(serializers.Serializer):
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    category = serializers.CharField()
+    description = serializers.CharField(required=False, allow_blank=True, max_length=160, default="")
+    method = serializers.CharField(required=False, default="cash")
+    spent_on = serializers.DateField(required=False)
+
+
+class ExpenseOutSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Expense
+        fields = ("id", "spent_on", "category", "description", "amount", "method", "status", "void_reason")
+
+
+class PayStaffSerializer(serializers.Serializer):
+    staff = serializers.UUIDField()
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    method = serializers.CharField(required=False, default="cash")
+    note = serializers.CharField(required=False, allow_blank=True, max_length=255, default="")
+
+
+class PayoutOutSerializer(serializers.ModelSerializer):
+    staff_name = serializers.CharField(source="staff.name")
+
+    class Meta:
+        model = StaffPayout
+        fields = ("id", "created_at", "staff", "staff_name", "amount", "method", "note")
+
+
+class CloseInSerializer(serializers.Serializer):
+    date = serializers.DateField(required=False)
+    counted_cash = serializers.DecimalField(max_digits=12, decimal_places=2)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=255, default="")
+
+
+class CloseOutSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DailyClose
+        fields = ("id", "day", "expected_cash", "counted_cash", "difference", "note")
+
+
+class ActivitySerializer(serializers.ModelSerializer):
+    who = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ActivityEntry
+        fields = ("id", "created_at", "action", "detail", "who")
+
+    def get_who(self, obj):
+        if not obj.user:
+            return ""
+        full = f"{obj.user.first_name} {obj.user.last_name}".strip()
+        return full or obj.user.email
+
+
+class LoginInSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField(min_length=8, write_only=True)

@@ -67,3 +67,30 @@ class ServiceAdmin(ReadOnly):
 @admin.register(StaffCommission)
 class StaffCommissionAdmin(ReadOnly):
     list_display = ("staff", "service", "percent")
+
+
+from .models import ActivityEntry, DailyClose, Expense, StaffPayout  # noqa: E402
+
+
+@admin.register(Expense)
+class ExpenseAdmin(ReadOnly):
+    list_display = ("spent_on", "salon", "category", "amount", "method", "status")
+    list_filter = ("status", "category", "salon")
+
+
+@admin.register(StaffPayout)
+class StaffPayoutAdmin(ReadOnly):
+    list_display = ("created_at", "salon", "staff", "amount", "method")
+    list_filter = ("salon",)
+
+
+@admin.register(DailyClose)
+class DailyCloseAdmin(ReadOnly):
+    list_display = ("day", "salon", "expected_cash", "counted_cash", "difference")
+    list_filter = ("salon",)
+
+
+@admin.register(ActivityEntry)
+class ActivityEntryAdmin(ReadOnly):
+    list_display = ("created_at", "salon", "user", "action", "detail")
+    list_filter = ("action", "salon")

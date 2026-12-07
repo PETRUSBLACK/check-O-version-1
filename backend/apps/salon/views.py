@@ -15,12 +15,17 @@ from rest_framework.views import APIView
 from apps.businesses.models import Business
 from core.permissions import IsVendorOrAdmin
 
-from .models import Job, Service, Staff, StaffCommission
+from rest_framework.permissions import BasePermission
+
+from .models import ActivityEntry, DailyClose, Expense, Job, Service, Staff, StaffCommission, StaffPayout
 from .serializers import (
-    CommissionsSerializer, JobInSerializer, JobOutSerializer, ProfileSerializer, ServiceSerializer, StaffSerializer,
+    ActivitySerializer, CloseInSerializer, CloseOutSerializer, CommissionsSerializer, ExpenseInSerializer,
+    ExpenseOutSerializer, JobInSerializer, JobOutSerializer, LoginInSerializer, PayoutOutSerializer,
+    PayStaffSerializer, ProfileSerializer, ServiceSerializer, StaffSerializer,
 )
 from .services import (
-    SalonError, day_summary, lagos_day_bounds, record_job, salon_profile, today_lagos, void_job,
+    SalonError, add_expense, close_day, close_preview, day_summary, give_staff_login, lagos_day_bounds, log_activity,
+    pay_staff, record_job, report, salon_profile, staff_dashboard, staff_overview, today_lagos, void_expense, void_job,
 )
 
 
@@ -65,9 +70,16 @@ class ProfileView(SalonView):
         salon = self.salon(request)
         if not salon:
             return self._no_salon
-        ser = ProfileSerializer(salon_profile(salon), data=request.data, partial=True)
+        profile = salon_profile(salon)
+        before = (profile.cash_allowed, profile.bank_name, profile.account_number, profile.account_name)
+        ser = ProfileSerializer(profile, data=request.data, partial=True)
         ser.is_valid(raise_exception=True)
         ser.save()
+        after = (profile.cash_allowed, profile.bank_name, profile.account_number, profile.account_name)
+        if before[0] != after[0]:
+            log_activity(salon, request.user, "cash_setting", f"Cash at the till turned {'on' if after[0] else 'off'}")
+        if before[1:] != after[1:]:
+            log_activity(salon, request.user, "till_account_changed", "The account shown at the till was changed")
         return Response(ser.data)
 
 
@@ -88,6 +100,7 @@ class StaffListView(SalonView):
         ser = StaffSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         ser.save(salon=salon)
+        log_activity(salon, request.user, "staff_added", f"Added {ser.data['name']}")
         return Response(ser.data, status=status.HTTP_201_CREATED)
 
 
@@ -112,6 +125,10 @@ class StaffDetailView(SalonView):
             return self._no_salon
         staff.is_active = False
         staff.save(update_fields=["is_active", "updated_at"])
+        if staff.user_id:  # a removed person can no longer sign in
+            staff.user.is_active = False
+            staff.user.save(update_fields=["is_active"])
+        log_activity(staff.salon, request.user, "staff_removed", f"Removed {staff.name}")
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -151,6 +168,7 @@ class StaffCommissionView(SalonView):
         StaffCommission.objects.bulk_create(
             [StaffCommission(staff=staff, service_id=sid, percent=pct) for sid, pct in wanted.items()]
         )
+        log_activity(salon, request.user, "rates_changed", f"Commission rates changed for {staff.name} (usual {data['default_percent']}%)")
         return Response(self._shape(staff))
 
 
@@ -183,9 +201,12 @@ class ServiceDetailView(SalonView):
         service = self._get(request, pk)
         if not service:
             return self._no_salon
+        old_price = service.price
         ser = ServiceSerializer(service, data=request.data, partial=True)
         ser.is_valid(raise_exception=True)
         ser.save()
+        if service.price != old_price:
+            log_activity(service.salon, request.user, "price_changed", f"{service.name}: ₦{old_price:,.2f} to ₦{service.price:,.2f}")
         return Response(ser.data)
 
     def delete(self, request, pk):
@@ -273,3 +294,183 @@ class SummaryView(SalonView):
         except SalonError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(day_summary(salon, day))
+
+
+# ─── Phase 2: daily close, pay, expenses, report, activity ────────────────────
+
+def _bad(exc):
+    return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _range(request):
+    def one(name):
+        raw = request.query_params.get(name)
+        if not raw:
+            return None
+        try:
+            return date.fromisoformat(raw)
+        except ValueError:
+            raise SalonError("Dates look like 2026-12-04.")
+    return one("from"), one("to")
+
+
+class CloseView(SalonView):
+    def get(self, request):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        try:
+            day = _day(request)
+        except SalonError as exc:
+            return _bad(exc)
+        recent = DailyClose.objects.filter(salon=salon)[:14]
+        return Response({**close_preview(salon, day), "recent": CloseOutSerializer(recent, many=True).data})
+
+    def post(self, request):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        ser = CloseInSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+        try:
+            close = close_day(salon=salon, user=request.user, day=data.get("date"), counted_cash=data["counted_cash"], note=data["note"])
+        except SalonError as exc:
+            return _bad(exc)
+        return Response(CloseOutSerializer(close).data, status=status.HTTP_201_CREATED)
+
+
+class ExpenseListView(SalonView):
+    def get(self, request):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        try:
+            start, end = _range(request)
+        except SalonError as exc:
+            return _bad(exc)
+        end = end or today_lagos()
+        start = start or end.replace(day=1)
+        rows = Expense.objects.filter(salon=salon, spent_on__gte=start, spent_on__lte=end)
+        return Response(ExpenseOutSerializer(rows, many=True).data)
+
+    def post(self, request):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        ser = ExpenseInSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        try:
+            expense = add_expense(
+                salon=salon, user=request.user, amount=d["amount"], category=d["category"], description=d["description"],
+                method=d["method"], spent_on=d.get("spent_on"),
+            )
+        except SalonError as exc:
+            return _bad(exc)
+        return Response(ExpenseOutSerializer(expense).data, status=status.HTTP_201_CREATED)
+
+
+class ExpenseVoidView(SalonView):
+    def post(self, request, pk):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        expense = get_object_or_404(Expense, pk=pk, salon=salon)
+        try:
+            expense = void_expense(expense=expense, user=request.user, reason=request.data.get("reason", ""))
+        except SalonError as exc:
+            return _bad(exc)
+        return Response(ExpenseOutSerializer(expense).data)
+
+
+class PayView(SalonView):
+    def get(self, request):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        recent = StaffPayout.objects.filter(salon=salon).select_related("staff")[:30]
+        return Response({**staff_overview(salon), "payouts": PayoutOutSerializer(recent, many=True).data})
+
+    def post(self, request):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        ser = PayStaffSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        staff = Staff.objects.filter(pk=d["staff"], salon=salon).first()
+        if staff is None:
+            return Response({"detail": "That staff member is not in this salon."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            payout = pay_staff(salon=salon, staff=staff, amount=d["amount"], method=d["method"], note=d["note"], user=request.user)
+        except SalonError as exc:
+            return _bad(exc)
+        return Response(PayoutOutSerializer(payout).data, status=status.HTTP_201_CREATED)
+
+
+class ReportView(SalonView):
+    def get(self, request):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        try:
+            start, end = _range(request)
+            return Response(report(salon, start, end))
+        except SalonError as exc:
+            return _bad(exc)
+
+
+class ActivityView(SalonView):
+    def get(self, request):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        rows = ActivityEntry.objects.filter(salon=salon).select_related("user")[:100]
+        return Response(ActivitySerializer(rows, many=True).data)
+
+
+# ─── Phase 3: staff logins ────────────────────────────────────────────────────
+
+class StaffLoginView(SalonView):
+    """The owner gives a staff member a login (POST), or checks whether they have one (GET)."""
+
+    def get(self, request, pk):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        staff = get_object_or_404(Staff, pk=pk, salon=salon)
+        return Response({"has_login": bool(staff.user_id), "email": staff.user.email if staff.user_id else ""})
+
+    def post(self, request, pk):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        staff = get_object_or_404(Staff, pk=pk, salon=salon, is_active=True)
+        ser = LoginInSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            staff = give_staff_login(salon=salon, staff=staff, email=ser.validated_data["email"], password=ser.validated_data["password"], user=request.user)
+        except SalonError as exc:
+            return _bad(exc)
+        return Response({"has_login": True, "email": staff.user.email}, status=status.HTTP_201_CREATED)
+
+
+class IsSalonStaff(BasePermission):
+    """A signed-in staff member with an active staff record."""
+
+    def has_permission(self, request, view):
+        u = request.user
+        if not (u and u.is_authenticated and getattr(u, "role", None) == "salon_staff"):
+            return False
+        return Staff.objects.filter(user=u, is_active=True).exists()
+
+
+class MyDashboardView(APIView):
+    """What a staff member may see: their own jobs, commission and balance. Nothing else."""
+
+    permission_classes = [IsAuthenticated, IsSalonStaff]
+
+    def get(self, request):
+        staff = Staff.objects.select_related("salon").get(user=request.user, is_active=True)
+        return Response(staff_dashboard(staff))
