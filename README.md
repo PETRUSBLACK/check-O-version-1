@@ -82,7 +82,7 @@ SmartMall replaces that entire process:
 | Phase 6 | Mobile app — React Native (Expo) customer + vendor screens | 🔄 In progress (runs in Expo Go) |
 | Phase 7 | Money — commission, vendor earnings, nightly payout batches, admin money pages | ✅ Built, being verified live |
 | Phase 8 | Search across cities, AI chat screen, cross-town delivery | 🔄 City search done; AI chat and delivery zones next |
-| Phase 9 | Services and salon tool — staff, commission, till, bookings | 🔄 Till, staff, services and commission built; testing |
+| Phase 9 | Services and salon tool — staff, commission, till, daily close, pay, expenses, reports, staff logins, bookings | 🔄 Salon tool built and being tested; bookings next |
 
 ---
 
@@ -203,7 +203,8 @@ smartmall/
 | Delivery | Shipments, tracking, provider management |
 | Shops | Nearby (`/api/shops/nearby/`, optional `?city=`), list of cities with shops (`/api/shops/cities/`) |
 | Vendor money | `GET /api/vendor/earnings/`, `GET/PUT /api/vendor/bank-details/` |
-| Salon (owner only) | `/api/salon/profile/`, `staff/`, `staff/<id>/commissions/`, `services/`, `jobs/`, `jobs/<id>/void/`, `summary/` |
+| Salon (owner only) | `/api/salon/profile/`, `staff/`, `staff/<id>/commissions/`, `staff/<id>/login/`, `services/`, `jobs/`, `jobs/<id>/void/`, `summary/`, `close/`, `expenses/`, `pay/`, `report/`, `activity/` |
+| Salon (staff member) | `/api/salon/my/` — their own work and balance only |
 | Subscriptions | Plans, subscribe, cancel, renew |
 | Ads | Promotions, featured products, discounts |
 | AI | Customer chat, vendor chat, smart search, demand forecast |
@@ -353,9 +354,15 @@ For salons, barbers and other service businesses. It is a business tool for the 
 - Privacy: only the salon's owner can read its staff, rates and takings through the API; the platform admin pages are read-only.
 - The mobile app shows a **Salon** tab for shops in the "Beauty & Salon" category.
 
+**Also built (phases 2 and 3):**
+- Close the day: expected cash (cash sales, minus cash expenses, minus cash paid to staff) against the cash counted. A difference needs a written reason. Transfers and card totals are listed to check against bank and POS statements.
+- Staff pay: what each person has earned (voided sales excluded), been paid and is still owed. Payments cannot exceed what is owed.
+- Expenses (rent, stock, supplies, power, transport, other), voided with a reason, never deleted.
+- Profit report for today, the last 7 days, this month or last month: takings, staff commission, expenses, profit, takings by payment method, by staff, best-selling services, and spending by category.
+- Activity trail: every void, payment, rate change, price change, setting change and close is recorded with who did it; it cannot be edited.
+- Staff logins (role `salon_staff`): the owner gives a staff member an email and password. They see only their own work, commission and balance, and cannot call any owner screen. A removed staff member can no longer sign in.
+
 **Planned:**
-- Phase 2: daily close (expected cash against counted cash), staff owed and paid, expenses and profit, trail of edits.
-- Phase 3: a login for each staff member showing only their own jobs and commission, and an owner's phone view of today.
 - Phase 4: services shown in the marketplace, booking with time slots, walk-in blocking, reminders, deposits and cancellation rules.
 
 ### How Check-O earns from salons
@@ -584,7 +591,7 @@ Asaba/Onitsha axis, one of the busiest trade corridors in Nigeria.
 5. ⬜ AI chat screen ("which shop in Asaba has Soulmate hair cream, cheapest, good reviews?") using the existing `ai/` and `ml/` tools, aware of city
 6. ⬜ Cross-town delivery rules (per-shop delivery zones, "this shop doesn't deliver to your area")
 7. ⬜ **Buying for someone in Nigeria from abroad** — a person in the USA, UK or elsewhere searches Nigerian shops and pays by international card; the order is collected or delivered to the recipient in Nigeria (recipient name, phone and pickup code shared by message). Needs: confirm international cards with Paystack, a "sending to someone" checkout option, and a clear rule that delivery or pickup is inside Nigeria.
-8. ⬜ **Salon tool, remaining phases** (see "Salon Tool"), then **Pay with Check-O at the till** (Paystack QR/link, 3% on till payments, monthly fee waived at about 70% digital)
+8. ⬜ **Salon bookings** (see "Salon Tool"), then **Pay with Check-O at the till** (Paystack QR/link, 3% on till payments, monthly fee waived at about 70% digital)
 9. ⬜ Payout detail screen, per-payout statement (CSV) and a "Query this payout" button for vendors
 10. ⬜ Smaller items: browse without an account, prefill delivery address, push notifications, minimum order amount
 11. ⬜ Build the APK, switch Paystack to live keys, rotate any exposed test key

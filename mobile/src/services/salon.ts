@@ -79,6 +79,70 @@ export interface NewJob {
   payments: { method: PayMethod; amount: string; reference?: string }[];
 }
 
+export type ExpenseCategory = "rent" | "stock" | "supplies" | "power" | "transport" | "other";
+
+export interface Expense {
+  id: string;
+  spent_on: string;
+  category: ExpenseCategory;
+  description: string;
+  amount: string;
+  method: PayMethod;
+  status: "done" | "void";
+  void_reason: string;
+}
+
+export interface ClosePreview {
+  date: string;
+  cash_sales: string;
+  cash_expenses: string;
+  cash_paid_to_staff: string;
+  expected_cash: string;
+  transfer_to_check: string;
+  card_to_check: string;
+  closed: { counted_cash: string; difference: string; note: string } | null;
+  recent: { id: string; day: string; expected_cash: string; counted_cash: string; difference: string; note: string }[];
+}
+
+export interface PayOverview {
+  staff: { staff: string; name: string; earned: string; paid: string; owed: string }[];
+  total_owed: string;
+  payouts: { id: string; created_at: string; staff: string; staff_name: string; amount: string; method: PayMethod; note: string }[];
+}
+
+export interface Report {
+  from: string;
+  to: string;
+  sales: number;
+  takings: string;
+  by_method: Record<PayMethod, string>;
+  commission: string;
+  salon_keeps: string;
+  expenses: string;
+  profit: string;
+  expenses_by_category: { category: ExpenseCategory; total: string }[];
+  staff: { staff: string; name: string; sales: string; commission: string }[];
+  top_services: { name: string; count: number; revenue: string }[];
+}
+
+export interface ActivityItem {
+  id: string;
+  created_at: string;
+  action: string;
+  detail: string;
+  who: string;
+}
+
+export interface MyDashboard {
+  name: string;
+  salon: string;
+  today: { sales: string; commission: string; lines: number };
+  this_month: { sales: string; commission: string; lines: number };
+  balance: { earned: string; paid: string; owed: string };
+  recent: { id: string; when: string; description: string; quantity: number; line_total: string; commission_percent: string; commission_amount: string }[];
+  payouts: { id: string; when: string; amount: string; method: PayMethod; note: string }[];
+}
+
 export const salonService = {
   profile: async () => (await api.get<SalonProfile>("/salon/profile/")).data,
   saveProfile: async (body: Partial<SalonProfile>) => (await api.patch<SalonProfile>("/salon/profile/", body)).data,
@@ -105,6 +169,26 @@ export const salonService = {
   record: async (body: NewJob) => (await api.post<Job>("/salon/jobs/", body)).data,
   voidJob: async (id: string, reason: string) => (await api.post<Job>(`/salon/jobs/${id}/void/`, { reason })).data,
 
+  closePreview: async (date?: string) => (await api.get<ClosePreview>("/salon/close/", { params: date ? { date } : {} })).data,
+  closeDay: async (body: { counted_cash: string; note?: string; date?: string }) => (await api.post("/salon/close/", body)).data,
+
+  expenses: async () => (await api.get<Expense[]>("/salon/expenses/")).data,
+  addExpense: async (body: { amount: string; category: ExpenseCategory; description?: string; method: PayMethod }) =>
+    (await api.post<Expense>("/salon/expenses/", body)).data,
+  voidExpense: async (id: string, reason: string) => (await api.post<Expense>(`/salon/expenses/${id}/void/`, { reason })).data,
+
+  payOverview: async () => (await api.get<PayOverview>("/salon/pay/")).data,
+  payStaff: async (body: { staff: string; amount: string; method: PayMethod; note?: string }) => (await api.post("/salon/pay/", body)).data,
+
+  report: async (from?: string, to?: string) => (await api.get<Report>("/salon/report/", { params: { ...(from ? { from } : {}), ...(to ? { to } : {}) } })).data,
+  activity: async () => (await api.get<ActivityItem[]>("/salon/activity/")).data,
+
+  loginStatus: async (id: string) => (await api.get<{ has_login: boolean; email: string }>(`/salon/staff/${id}/login/`)).data,
+  giveLogin: async (id: string, body: { email: string; password: string }) =>
+    (await api.post<{ has_login: boolean; email: string }>(`/salon/staff/${id}/login/`, body)).data,
+
+  my: async () => (await api.get<MyDashboard>("/salon/my/")).data,
+
   summary: async (date?: string) => (await api.get<DaySummary>("/salon/summary/", { params: date ? { date } : {} })).data,
 };
 
@@ -112,3 +196,16 @@ export const salonService = {
 export const salonKeys = ["salon-summary", "salon-jobs"] as const;
 
 export const methodLabel: Record<PayMethod, string> = { cash: "Cash", transfer: "Transfer", card: "Card / POS" };
+
+export const categoryLabel: Record<ExpenseCategory, string> = {
+  rent: "Rent",
+  stock: "Stock and products",
+  supplies: "Supplies",
+  power: "Power and fuel",
+  transport: "Transport",
+  other: "Other",
+};
+
+/** A date as YYYY-MM-DD in the phone's own time zone (Nigeria, for a Nigerian salon). */
+export const isoDay = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

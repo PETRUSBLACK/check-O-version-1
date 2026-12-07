@@ -53,6 +53,8 @@ export default function RootLayout() {
   const signedIn = status === "signedIn";
   // One app, two sides. A seller lands on their orders, not on shopping.
   const selling = signedIn && user?.role === "vendor";
+  // A salon staff member sees one screen: their own work and pay.
+  const staffSide = signedIn && user?.role === "salon_staff";
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -76,8 +78,16 @@ export default function RootLayout() {
             <Stack.Screen name="salon-staff-edit" />
             <Stack.Screen name="salon-services" />
             <Stack.Screen name="salon-settings" />
+            <Stack.Screen name="salon-close" />
+            <Stack.Screen name="salon-expenses" />
+            <Stack.Screen name="salon-pay" />
+            <Stack.Screen name="salon-report" />
+            <Stack.Screen name="salon-activity" />
           </Stack.Protected>
-          <Stack.Protected guard={signedIn && !selling}>
+          <Stack.Protected guard={staffSide}>
+            <Stack.Screen name="staff-home" />
+          </Stack.Protected>
+          <Stack.Protected guard={signedIn && !selling && !staffSide}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="shop/[id]" />
             <Stack.Screen name="product/[id]" />

@@ -1,9 +1,10 @@
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { ReactNode, useEffect, useState } from "react";
+import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Banner, Button } from "./ui";
 import { colors, fonts } from "../theme";
 
 /** Back arrow and a title, the same header as the bank details screen. */
@@ -47,6 +48,64 @@ export function Chip({
   );
 }
 
+/** Asks for a reason before something is voided. Android has no built-in prompt box. */
+export function ReasonModal({
+  visible,
+  title,
+  body,
+  confirm,
+  busy,
+  problem,
+  onConfirm,
+  onCancel,
+}: {
+  visible: boolean;
+  title: string;
+  body: string;
+  confirm: string;
+  busy?: boolean;
+  problem?: string | null;
+  onConfirm: (reason: string) => void;
+  onCancel: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  useEffect(() => {
+    if (!visible) setReason("");
+  }, [visible]);
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+      <View style={styles.backdrop}>
+        <View style={styles.sheet}>
+          <Text style={salonStyles.section}>{title}</Text>
+          <Text style={salonStyles.hint}>{body}</Text>
+          <TextInput
+            value={reason}
+            onChangeText={setReason}
+            placeholder="Why? For example: entered by mistake"
+            placeholderTextColor="#8A938E"
+            style={styles.reason}
+            accessibilityLabel="Reason"
+          />
+          {problem ? (
+            <Banner tone="danger" icon="alert-circle">
+              {problem}
+            </Banner>
+          ) : null}
+          <Button title={confirm} variant="danger" loading={busy} onPress={() => onConfirm(reason.trim())} />
+          <Button
+            title="Keep it"
+            variant="secondary"
+            onPress={() => {
+              setReason("");
+              onCancel();
+            }}
+          />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 export const salonStyles = StyleSheet.create({
   section: { fontFamily: fonts.displayBold, fontSize: 17, color: colors.ink },
   card: {
@@ -74,6 +133,18 @@ export const salonStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", padding: 20 },
+  sheet: { backgroundColor: colors.white, borderRadius: 20, padding: 18, gap: 12 },
+  reason: {
+    borderWidth: 1.5,
+    borderColor: colors.line,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 50,
+    fontFamily: fonts.body,
+    fontSize: 15.5,
+    color: colors.ink,
+  },
   header: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingBottom: 14 },
   back: {
     width: 44,

@@ -23,6 +23,7 @@ export default function StaffEdit() {
   const services = useQuery({ queryKey: ["salon-services"], queryFn: salonService.services });
   const rates = useQuery({ queryKey: ["salon-commissions", id], queryFn: () => salonService.commissions(id) });
 
+  const login = useQuery({ queryKey: ["salon-login", id], queryFn: () => salonService.loginStatus(id) });
   const person = staff.data?.find((s) => s.id === id);
 
   const [name, setName] = useState("");
@@ -32,6 +33,10 @@ export default function StaffEdit() {
   const [defaultPct, setDefaultPct] = useState("0");
   const [perService, setPerService] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string | null>(null);
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginProblem, setLoginProblem] = useState<string | null>(null);
+  const [loginDone, setLoginDone] = useState(false);
 
   useEffect(() => {
     if (person) {
@@ -65,6 +70,17 @@ export default function StaffEdit() {
       router.back();
     },
     onError: (e) => setProblem(errorMessage(e)),
+  });
+
+  const giveLogin = useMutation({
+    mutationFn: () => salonService.giveLogin(id, { email: loginEmail.trim() || login.data?.email || "", password: loginPassword }),
+    onSuccess: () => {
+      setLoginPassword("");
+      setLoginProblem(null);
+      setLoginDone(true);
+      queryClient.invalidateQueries({ queryKey: ["salon-login", id] });
+    },
+    onError: (e) => setLoginProblem(errorMessage(e)),
   });
 
   const remove = useMutation({
@@ -146,6 +162,52 @@ export default function StaffEdit() {
 
           <TextField label="On products they sell (%)" value={productPct} onChangeText={(t) => setProductPct(pct(t))} keyboardType="decimal-pad" />
           <Text style={salonStyles.hint}>Leave products at 0 if staff earn nothing on products.</Text>
+        </View>
+
+        <View style={salonStyles.card}>
+          <Text style={salonStyles.section}>Their own login</Text>
+          <Text style={salonStyles.hint}>
+            With a login, {person.name} can open the Check-O app and see only their own sales, commission and what they are owed. They cannot see
+            anyone else or the salon's takings.
+          </Text>
+          {login.data?.has_login ? (
+            <Banner tone="info" icon="check-circle">
+              Login: {login.data.email}. Enter a new password below to reset it.
+            </Banner>
+          ) : null}
+          <TextField
+            label="Their email"
+            value={loginEmail}
+            onChangeText={setLoginEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder={login.data?.email || "name@example.com"}
+          />
+          <TextField label="Password (at least 8 characters)" value={loginPassword} onChangeText={setLoginPassword} secure autoCapitalize="none" />
+          {loginProblem ? (
+            <Banner tone="danger" icon="alert-circle">
+              {loginProblem}
+            </Banner>
+          ) : null}
+          {loginDone ? (
+            <Banner tone="info" icon="check-circle">
+              Done. Tell {person.name} to sign in to the app with that email and password.
+            </Banner>
+          ) : null}
+          <Button
+            title={login.data?.has_login ? "Reset login" : "Give a login"}
+            variant="secondary"
+            icon="key"
+            loading={giveLogin.isPending}
+            onPress={() => {
+              setLoginProblem(null);
+              setLoginDone(false);
+              if (!loginEmail.trim() && !login.data?.email) return setLoginProblem("Enter their email.");
+              if (loginPassword.length < 8) return setLoginProblem("The password needs at least 8 characters.");
+              giveLogin.mutate();
+            }}
+          />
         </View>
 
         <Text style={salonStyles.hint}>Changing a rate only affects new sales. Sales already recorded keep the rate they had.</Text>

@@ -186,10 +186,19 @@ export default function Salon() {
         </View>
 
         <View style={{ gap: 10 }}>
+          <Text style={salonStyles.section}>Money</Text>
+          <MenuRow icon="lock" label="Close the day (count the cash)" onPress={() => router.push("/salon-close")} />
+          <MenuRow icon="send" label="Staff pay" onPress={() => router.push("/salon-pay")} />
+          <MenuRow icon="file-text" label="Expenses" onPress={() => router.push("/salon-expenses")} />
+          <MenuRow icon="bar-chart-2" label="Profit report" onPress={() => router.push("/salon-report")} />
+        </View>
+
+        <View style={{ gap: 10 }}>
           <Text style={salonStyles.section}>Set up</Text>
           <MenuRow icon="users" label="Staff and commission" onPress={() => router.push("/salon-staff")} />
           <MenuRow icon="scissors" label="Services and prices" onPress={() => router.push("/salon-services")} />
           <MenuRow icon="settings" label="Till settings" onPress={() => router.push("/salon-settings")} />
+          <MenuRow icon="activity" label="Activity trail" onPress={() => router.push("/salon-activity")} />
         </View>
       </ScrollView>
 
