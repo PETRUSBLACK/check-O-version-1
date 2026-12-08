@@ -590,12 +590,15 @@ Asaba/Onitsha axis, one of the busiest trade corridors in Nigeria.
 4. 🔄 Mobile app in Expo Go — customer and vendor flows work; Earnings, bank details and city search to be tested on a phone
 5. ⬜ AI chat screen ("which shop in Asaba has Soulmate hair cream, cheapest, good reviews?") using the existing `ai/` and `ml/` tools, aware of city
 6. ⬜ Cross-town delivery rules (per-shop delivery zones, "this shop doesn't deliver to your area")
-7. ⬜ **Buying for someone in Nigeria from abroad** — a person in the USA, UK or elsewhere searches Nigerian shops and pays by international card; the order is collected or delivered to the recipient in Nigeria (recipient name, phone and pickup code shared by message). Needs: confirm international cards with Paystack, a "sending to someone" checkout option, and a clear rule that delivery or pickup is inside Nigeria.
-8. ⬜ **Salon bookings** (see "Salon Tool"), then **Pay with Check-O at the till** (Paystack QR/link, 3% on till payments, monthly fee waived at about 70% digital)
-9. ⬜ Payout detail screen, per-payout statement (CSV) and a "Query this payout" button for vendors
-10. ⬜ Smaller items: browse without an account, prefill delivery address, push notifications, minimum order amount
-11. ⬜ Build the APK, switch Paystack to live keys, rotate any exposed test key
-12. ⬜ Launch with real vendors in Asaba, then Onitsha and beyond
+7. ⬜ **Delivery drivers and riders** — drivers register with their details (name, phone, ID, vehicle, guarantor, town); each one is verified before going live. A driver switches "Available" on or off. When a shop has goods to deliver it sees the available drivers nearby, with their rating and fee, and sends a request; the driver accepts or declines, collects the goods, and the shopper tracks the delivery. Builds on the existing delivery and shipment code and on the delivery zones above. Needs: driver verification, a fee rule, proof of delivery (the pickup code), ratings, and a rule for lost or damaged goods.
+8. ⬜ **Buying for someone in Nigeria from abroad** — a person in the USA, UK or elsewhere searches Nigerian shops and pays by international card; the order is collected or delivered to the recipient in Nigeria (recipient name, phone and pickup code shared by message). Needs: confirm international cards with Paystack, a "sending to someone" checkout option, and a clear rule that delivery or pickup is inside Nigeria.
+9. ⬜ **Salon bookings** (see "Salon Tool"), then **Pay with Check-O at the till** (Paystack QR/link, 3% on till payments, monthly fee waived at about 70% digital)
+10. ⬜ **Restaurants** — search for a dish in a town; a dish the kitchen has run out of is switched off in the app at once ("Finished" switch), so it disappears from search. Needs opening hours, preparation time and food delivery (after delivery zones).
+11. ⬜ **Hotel bookings** — hotels with vacant rooms and their prices per night, booked by date range with a deposit and a cancellation rule. Built on the same booking engine as salon bookings, with a way for the hotel to block rooms it sold by phone or walk-in.
+12. ⬜ Payout detail screen, per-payout statement (CSV) and a "Query this payout" button for vendors
+13. ⬜ Smaller items: browse without an account, prefill delivery address, push notifications, minimum order amount
+14. ⬜ Build the APK, switch Paystack to live keys, rotate any exposed test key
+15. ⬜ Launch with real vendors in Asaba, then Onitsha and beyond
 
 **Other countries later:** the design allows it in stages (see "Growing beyond Nigeria" below). Nigeria comes first.
 
