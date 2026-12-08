@@ -40,7 +40,14 @@
           "backgroundColor": "#0B3D2E"
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Check-O uses your photos so you can add pictures of your products.",
+          "cameraPermission": "Check-O uses your camera so you can take pictures of your products."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
