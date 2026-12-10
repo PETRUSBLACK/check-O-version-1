@@ -9,6 +9,8 @@ from django.db import transaction
 from django.db.models import Count, Sum
 from django.utils import timezone
 
+from apps.products.models import InventoryMovement, Product
+
 from .models import (
     ActivityEntry, DailyClose, Expense, ExpenseCategory, Job, JobLine, JobPayment, JobStatus, LineKind, PaymentMethod,
     SalonProfile, Service, Staff, StaffCommission, StaffPayout,
@@ -54,7 +56,11 @@ def record_job(*, salon, user, lines, payments, customer_name="", customer_phone
     Record one visit.
 
     lines:    [{"service": <Service>, "staff": <Staff>, "unit_price": optional, "quantity": 1}
-               or {"product": "Hair cream", "unit_price": 3500, "quantity": 1, "staff": optional}]
+               or {"product": "Hair cream", "unit_price": 3500, "quantity": 1, "staff": optional}
+               or {"catalog_product": <Product>, "quantity": 2, "staff": optional, "unit_price": optional}]
+
+    A catalog_product line is a real item from the shop's catalogue: the sale takes it off the
+    same stock the online shop sells from, and the shop is told if that leaves it running low.
     payments: [{"method": "cash", "amount": 10000, "reference": ""}]
 
     The payments must add up to exactly the total, so nothing is left unaccounted for.
@@ -66,11 +72,13 @@ def record_job(*, salon, user, lines, payments, customer_name="", customer_phone
 
     profile = salon_profile(salon)
     built, total = [], Decimal("0.00")
+    stock_taken = []  # (product, quantity), written to the stock log once the job exists
 
     for raw in lines:
         qty = int(raw.get("quantity") or 1)
         if qty < 1:
             raise SalonError("Quantity must be at least 1.")
+        extra = {}
         staff = raw.get("staff")
         if staff is not None and staff.salon_id != salon.pk:
             raise SalonError("That staff member belongs to a different salon.")
@@ -78,7 +86,16 @@ def record_job(*, salon, user, lines, payments, customer_name="", customer_phone
             raise SalonError(f"{staff.name} is no longer active.")
 
         service = raw.get("service")
-        if service is not None:
+        catalog = raw.get("catalog_product")
+        if catalog is not None:
+            product = take_stock(salon, catalog, qty)
+            stock_taken.append((product, qty))
+            unit = money(raw.get("unit_price") if raw.get("unit_price") is not None else product.price)
+            percent = Decimal(staff.product_commission_percent) if staff else Decimal("0")
+            kind, description = LineKind.PRODUCT, product.name
+            service = None
+            extra = dict(catalog_product=product, cost_amount=money(Decimal(product.cost_price) * qty))
+        elif service is not None:
             if service.salon_id != salon.pk:
                 raise SalonError("That service belongs to a different salon.")
             if staff is None:
@@ -102,6 +119,7 @@ def record_job(*, salon, user, lines, payments, customer_name="", customer_phone
         built.append(dict(
             kind=kind, service=service, staff=staff, description=description, unit_price=unit, quantity=qty,
             line_total=line_total, commission_percent=percent, commission_amount=money(line_total * percent / 100),
+            **extra,
         ))
         total += line_total
 
@@ -127,6 +145,13 @@ def record_job(*, salon, user, lines, payments, customer_name="", customer_phone
     )
     JobLine.objects.bulk_create([JobLine(job=job, **b) for b in built])
     JobPayment.objects.bulk_create([JobPayment(job=job, **c) for c in clean])
+    for product, qty in stock_taken:
+        InventoryMovement.objects.create(
+            product=product, movement_type=InventoryMovement.STOCK_OUT, quantity=qty, note=f"Till sale {str(job.pk)[:8]}",
+        )
+    if stock_taken:
+        # After the sale is safely saved, tell the owner if anything has just run low.
+        transaction.on_commit(lambda: tell_owner_if_low(salon))
     return job
 
 
@@ -144,7 +169,8 @@ def void_job(*, job: Job, user, reason: str) -> Job:
     job.voided_by = user
     job.void_reason = reason
     job.save(update_fields=["status", "voided_at", "voided_by", "void_reason", "updated_at"])
-    log_activity(job.salon, user, "sale_voided", f"₦{job.total:,.2f} sale voided: {reason}")
+    returned = return_stock(job)
+    log_activity(job.salon, user, "sale_voided", f"₦{job.total:,.2f} sale voided: {reason}" + (f" ({returned} items back in stock)" if returned else ""))
     return job
 
 
@@ -181,6 +207,155 @@ def day_summary(salon, day: date | None = None) -> dict:
         "salon_keeps": money(total - commission),
         "staff": staff_rows,
     }
+
+
+# ─── Stock ────────────────────────────────────────────────────────────────────
+
+def take_stock(salon, product: Product, qty: int) -> Product:
+    """
+    Lock a catalogue product and take `qty` units off it for a till sale.
+    Walk-in sales come off the shelf count. If part of the stock is set aside for the online
+    shop, that portion can never be more than what is actually on the shelf.
+    """
+    product = Product.objects.select_for_update().get(pk=product.pk)
+    if product.business_id != salon.pk:
+        raise SalonError("That product belongs to a different shop.")
+    if not product.is_active:
+        raise SalonError(f"{product.name} is switched off. Switch it on before selling it.")
+    if qty > product.stock:
+        left = "none left" if product.stock == 0 else f"only {product.stock} left"
+        raise SalonError(f"{product.name}: {left}. You are trying to sell {qty}.")
+    product.stock -= qty
+    fields = ["stock", "updated_at"]
+    if product.smartmall_allocation is not None and product.smartmall_allocation > product.stock:
+        product.smartmall_allocation = product.stock
+        fields.append("smartmall_allocation")
+    product.save(update_fields=fields)
+    return product
+
+
+def return_stock(job: Job) -> int:
+    """Put the units of a voided sale back on the shelf, once. Returns how many units went back."""
+    units = 0
+    lines = JobLine.objects.select_for_update().filter(job=job, catalog_product__isnull=False, restocked=False)
+    for line in lines:
+        product = Product.objects.select_for_update().get(pk=line.catalog_product_id)
+        product.stock += line.quantity
+        product.save(update_fields=["stock", "updated_at"])
+        InventoryMovement.objects.create(
+            product=product, movement_type=InventoryMovement.STOCK_IN, quantity=line.quantity,
+            note=f"Sale {str(job.pk)[:8]} voided",
+        )
+        line.restocked = True
+        line.save(update_fields=["restocked", "updated_at"])
+        units += line.quantity
+    return units
+
+
+def tell_owner_if_low(salon) -> None:
+    """Send the owner the usual low-stock message if a sale has just taken something to its limit."""
+    try:
+        from apps.products.services.low_stock import check_low_stock
+
+        check_low_stock(business=salon)
+    except Exception:  # noqa: BLE001 - a failed message must never undo or block a sale
+        pass
+
+
+def stock_row(product: Product, *, with_cost: bool) -> dict:
+    available = product.available_stock
+    row = {
+        "id": str(product.pk), "name": product.name, "sku": product.sku or "", "price": money(product.price),
+        "stock": product.stock, "available": available, "low_stock_threshold": product.low_stock_threshold,
+        "is_low": available <= product.low_stock_threshold, "is_active": product.is_active,
+    }
+    if with_cost:
+        row["cost_price"] = money(product.cost_price)
+    return row
+
+
+def stock_list(salon, *, search: str = "", only_low: bool = False, with_cost: bool = True, only_active: bool = True) -> list:
+    products = Product.objects.filter(business=salon)
+    if only_active:
+        products = products.filter(is_active=True)
+    if search.strip():
+        products = products.filter(name__icontains=search.strip())
+    rows = [stock_row(p, with_cost=with_cost) for p in products.order_by("name")]
+    if only_low:
+        rows = [r for r in rows if r["is_low"]]
+    return rows
+
+
+def low_stock_count(salon) -> int:
+    return sum(1 for r in stock_list(salon, only_low=True, with_cost=False))
+
+
+def _owned_product(salon, product_id) -> Product:
+    product = Product.objects.select_for_update().filter(pk=product_id, business=salon).first()
+    if product is None:
+        raise SalonError("That product is not in this shop.")
+    return product
+
+
+@transaction.atomic
+def restock(*, salon, product_id, quantity: int, note: str, user) -> Product:
+    """Goods arrived: add them to the stock."""
+    product = _owned_product(salon, product_id)
+    quantity = int(quantity or 0)
+    if quantity < 1:
+        raise SalonError("Enter how many came in. It must be at least 1.")
+    product.stock += quantity
+    product.save(update_fields=["stock", "updated_at"])
+    InventoryMovement.objects.create(product=product, movement_type=InventoryMovement.STOCK_IN, quantity=quantity, note=(note or "Restock").strip()[:200])
+    log_activity(salon, user, "stock_in", f"{product.name}: {quantity} added, now {product.stock}")
+    return product
+
+
+@transaction.atomic
+def count_stock(*, salon, product_id, counted: int, reason: str, user) -> Product:
+    """A stock count: the shelf holds `counted`, whatever the system said. A difference needs a reason."""
+    product = _owned_product(salon, product_id)
+    if counted is None or int(counted) < 0:
+        raise SalonError("Enter the number you counted. It cannot be negative.")
+    counted = int(counted)
+    difference = counted - product.stock
+    reason = (reason or "").strip()
+    if difference != 0 and not reason:
+        raise SalonError(f"The shelf has {abs(difference)} {'fewer' if difference < 0 else 'more'} than the system says. Say why.")
+    before = product.stock
+    product.stock = counted
+    fields = ["stock", "updated_at"]
+    if product.smartmall_allocation is not None and product.smartmall_allocation > counted:
+        product.smartmall_allocation = counted
+        fields.append("smartmall_allocation")
+    product.save(update_fields=fields)
+    if difference != 0:
+        InventoryMovement.objects.create(product=product, movement_type=InventoryMovement.ADJUSTMENT, quantity=difference, note=reason[:200])
+        log_activity(salon, user, "stock_counted", f"{product.name}: counted {counted}, system had {before} ({reason})")
+        transaction.on_commit(lambda: tell_owner_if_low(salon))
+    return product
+
+
+@transaction.atomic
+def set_stock_limits(*, salon, product_id, low_stock_threshold=None, cost_price=None, user) -> Product:
+    product = _owned_product(salon, product_id)
+    fields = ["updated_at"]
+    if low_stock_threshold is not None:
+        if int(low_stock_threshold) < 0:
+            raise SalonError("The warning level cannot be negative.")
+        product.low_stock_threshold = int(low_stock_threshold)
+        product.low_stock_notified_at = None  # let the next fall speak again against the new level
+        fields += ["low_stock_threshold", "low_stock_notified_at"]
+    if cost_price is not None:
+        cost = money(cost_price)
+        if cost < 0:
+            raise SalonError("The cost price cannot be negative.")
+        product.cost_price = cost
+        fields.append("cost_price")
+    product.save(update_fields=fields)
+    log_activity(salon, user, "stock_limits", f"{product.name}: warning level {product.low_stock_threshold}, cost ₦{product.cost_price:,.2f}")
+    transaction.on_commit(lambda: tell_owner_if_low(salon))
+    return product
 
 
 # ─── Activity trail ───────────────────────────────────────────────────────────
@@ -364,6 +539,13 @@ def report(salon, start_day: date | None = None, end_day: date | None = None) ->
         .annotate(n=Sum("quantity"), revenue=Sum("line_total")).order_by("-revenue")[:10]
     ]
 
+    goods_cost = money(lines.aggregate(t=Sum("cost_amount"))["t"] or 0)
+    product_rows = [
+        {"name": r["description"], "count": r["n"], "revenue": money(r["revenue"])}
+        for r in lines.filter(kind=LineKind.PRODUCT).values("description")
+        .annotate(n=Sum("quantity"), revenue=Sum("line_total")).order_by("-revenue")[:10]
+    ]
+
     salon_keeps = money(takings - commission)
     return {
         "from": start_day.isoformat(),
@@ -373,11 +555,13 @@ def report(salon, start_day: date | None = None, end_day: date | None = None) ->
         "by_method": by_method,
         "commission": commission,
         "salon_keeps": salon_keeps,
+        "cost_of_goods": goods_cost,
         "expenses": expense_total,
-        "profit": money(salon_keeps - expense_total),
+        "profit": money(salon_keeps - goods_cost - expense_total),
         "expenses_by_category": expense_rows,
         "staff": staff_rows,
         "top_services": service_rows,
+        "top_products": product_rows,
     }
 
 

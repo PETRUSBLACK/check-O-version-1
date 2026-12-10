@@ -131,8 +131,8 @@ export function destinationOf(n: Notification): Destination | null {
       return orderId ? screen(`/vendor-order/${orderId}`) : tab("/(vendor)");
 
     case "inventory.low_stock":
-      // The owner's own shelf, not a shopper's view of the shop.
-      return tab("/(vendor)/products");
+      // The owner's own shelf, opened on what is running low.
+      return screen("/shop-stock?low=1");
 
     case "business.approved":
     case "business.rejected":

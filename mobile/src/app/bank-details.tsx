@@ -55,7 +55,7 @@ export default function BankDetails() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior="padding">
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <Pressable
           accessibilityRole="button"

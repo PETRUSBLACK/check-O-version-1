@@ -34,7 +34,7 @@ export default function SalonStaff() {
   });
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior="padding">
       <ScreenHeader title="Staff" />
       {staff.isPending ? (
         <View style={styles.centre}>

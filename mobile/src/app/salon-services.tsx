@@ -62,7 +62,7 @@ export default function SalonServices() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior="padding">
       <ScreenHeader title="Services" />
       {services.isPending ? (
         <View style={styles.centre}>

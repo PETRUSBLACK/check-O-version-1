@@ -56,7 +56,7 @@ export default function Expenses() {
   const total = (list.data ?? []).filter((e) => e.status === "done").reduce((s, e) => s + Number(e.amount), 0);
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior="padding">
       <ScreenHeader title="Expenses" />
       {list.isPending ? (
         <View style={styles.centre}>

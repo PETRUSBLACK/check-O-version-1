@@ -46,6 +46,7 @@ class CommissionsSerializer(serializers.Serializer):
 class LineInSerializer(serializers.Serializer):
     service = serializers.UUIDField(required=False)
     product = serializers.CharField(required=False, max_length=160)
+    catalog_product = serializers.UUIDField(required=False)
     staff = serializers.UUIDField(required=False)
     unit_price = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
     quantity = serializers.IntegerField(required=False, min_value=1, default=1)
@@ -157,3 +158,31 @@ class ActivitySerializer(serializers.ModelSerializer):
 class LoginInSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(min_length=8, write_only=True)
+
+
+class RestockSerializer(serializers.Serializer):
+    quantity = serializers.IntegerField(min_value=1)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=200, default="")
+
+
+class CountSerializer(serializers.Serializer):
+    counted = serializers.IntegerField(min_value=0)
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=200, default="")
+
+
+class StockLimitsSerializer(serializers.Serializer):
+    low_stock_threshold = serializers.IntegerField(min_value=0, required=False)
+    cost_price = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
+
+
+class StaffSellSerializer(serializers.Serializer):
+    """A staff member's sale: catalogue items only, at the catalogue price."""
+
+    class SellLine(serializers.Serializer):
+        catalog_product = serializers.UUIDField()
+        quantity = serializers.IntegerField(min_value=1, default=1)
+
+    customer_name = serializers.CharField(required=False, allow_blank=True, max_length=120, default="")
+    customer_phone = serializers.CharField(required=False, allow_blank=True, max_length=30, default="")
+    lines = SellLine(many=True)
+    payments = PaymentInSerializer(many=True)

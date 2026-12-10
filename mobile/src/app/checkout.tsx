@@ -103,7 +103,7 @@ export default function Checkout() {
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: colors.sand }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior="padding"
     >
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <Pressable

@@ -35,18 +35,21 @@ logger = logging.getLogger(__name__)
 NAMES_IN_MESSAGE = 3
 
 
-def check_low_stock() -> int:
+def check_low_stock(business=None) -> int:
     """
     Tell each shop about items that have just fallen to or below their threshold,
     and forget the ones that have been restocked.
 
+    Pass `business` to check just one shop, for example straight after a till sale,
+    so the owner hears at once instead of at the next five-minute check.
+
     Returns the number of shops notified.
     """
-    _clear_restocked()
-    return _notify_fallen()
+    _clear_restocked(business)
+    return _notify_fallen(business)
 
 
-def _clear_restocked() -> int:
+def _clear_restocked(business=None) -> int:
     """
     A product back above its threshold is no longer low, so it may be reported
     again next time it falls. Done first, so a restock-then-fall inside one
@@ -56,6 +59,8 @@ def _clear_restocked() -> int:
     candidates = Product.objects.filter(low_stock_notified_at__isnull=False).only(
         "id", "stock", "smartmall_allocation", "low_stock_threshold"
     )
+    if business is not None:
+        candidates = candidates.filter(business=business)
     for product in candidates:
         if product.available_stock > product.low_stock_threshold:
             Product.objects.filter(pk=product.pk).update(low_stock_notified_at=None)
@@ -63,7 +68,7 @@ def _clear_restocked() -> int:
     return cleared
 
 
-def _notify_fallen() -> int:
+def _notify_fallen(business=None) -> int:
     """Group newly-low products by shop and send one message to each owner."""
     # available_stock is a Python property (it is min(stock, allocation) when the
     # shop sets some aside), so the comparison can't be pushed into SQL. Narrow
@@ -85,6 +90,9 @@ def _notify_fallen() -> int:
             "business__owner",
         )
     )
+
+    if business is not None:
+        candidates = candidates.filter(business=business)
 
     by_shop: dict = {}
     for product in candidates:

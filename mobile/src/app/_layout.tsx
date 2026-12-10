@@ -83,9 +83,11 @@ export default function RootLayout() {
             <Stack.Screen name="salon-pay" />
             <Stack.Screen name="salon-report" />
             <Stack.Screen name="salon-activity" />
+            <Stack.Screen name="shop-stock" />
           </Stack.Protected>
           <Stack.Protected guard={staffSide}>
             <Stack.Screen name="staff-home" />
+            <Stack.Screen name="staff-sell" />
           </Stack.Protected>
           <Stack.Protected guard={signedIn && !selling && !staffSide}>
             <Stack.Screen name="(tabs)" />

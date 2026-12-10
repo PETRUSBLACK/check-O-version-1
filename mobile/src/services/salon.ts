@@ -57,7 +57,22 @@ export interface Job {
   payments: { method: PayMethod; amount: string; reference: string }[];
 }
 
+export interface StockItem {
+  id: string;
+  name: string;
+  sku: string;
+  price: string;
+  stock: number;
+  available: number;
+  low_stock_threshold: number;
+  is_low: boolean;
+  is_active: boolean;
+  /** Owner only. Staff are never sent the cost price. */
+  cost_price?: string;
+}
+
 export interface DaySummary {
+  low_stock?: number;
   date: string;
   jobs: number;
   total: string;
@@ -72,6 +87,8 @@ export interface NewJob {
   lines: {
     service?: string;
     product?: string;
+    /** A product from the shop's own catalogue: it comes off the stock. */
+    catalog_product?: string;
     staff?: string;
     unit_price: string;
     quantity: number;
@@ -118,8 +135,10 @@ export interface Report {
   by_method: Record<PayMethod, string>;
   commission: string;
   salon_keeps: string;
+  cost_of_goods?: string;
   expenses: string;
   profit: string;
+  top_products?: { name: string; count: number; revenue: string }[];
   expenses_by_category: { category: ExpenseCategory; total: string }[];
   staff: { staff: string; name: string; sales: string; commission: string }[];
   top_services: { name: string; count: number; revenue: string }[];
@@ -188,12 +207,27 @@ export const salonService = {
     (await api.post<{ has_login: boolean; email: string }>(`/salon/staff/${id}/login/`, body)).data,
 
   my: async () => (await api.get<MyDashboard>("/salon/my/")).data,
+  myCatalog: async (q?: string) => (await api.get<StockItem[]>("/salon/my/catalog/", { params: q ? { q } : {} })).data,
+  mySell: async (body: {
+    customer_name?: string;
+    lines: { catalog_product: string; quantity: number }[];
+    payments: { method: PayMethod; amount: string; reference?: string }[];
+  }) => (await api.post<Job>("/salon/my/sell/", body)).data,
+
+  stock: async (params?: { q?: string; low?: boolean }) =>
+    (await api.get<StockItem[]>("/salon/stock/", { params: { ...(params?.q ? { q: params.q } : {}), ...(params?.low ? { low: "1" } : {}) } })).data,
+  restock: async (id: string, body: { quantity: number; note?: string }) =>
+    (await api.post<StockItem>(`/salon/stock/${id}/restock/`, body)).data,
+  countStock: async (id: string, body: { counted: number; reason?: string }) =>
+    (await api.post<StockItem>(`/salon/stock/${id}/count/`, body)).data,
+  stockLimits: async (id: string, body: { low_stock_threshold?: number; cost_price?: string }) =>
+    (await api.patch<StockItem>(`/salon/stock/${id}/`, body)).data,
 
   summary: async (date?: string) => (await api.get<DaySummary>("/salon/summary/", { params: date ? { date } : {} })).data,
 };
 
 /** Refresh everything on screen that depends on the till. */
-export const salonKeys = ["salon-summary", "salon-jobs"] as const;
+export const salonKeys = ["salon-summary", "salon-jobs", "shop-stock", "salon-my", "salon-my-catalog"] as const;
 
 export const methodLabel: Record<PayMethod, string> = { cash: "Cash", transfer: "Transfer", card: "Card / POS" };
 

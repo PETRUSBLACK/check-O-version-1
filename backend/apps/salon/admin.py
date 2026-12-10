@@ -24,7 +24,7 @@ class LineInline(admin.TabularInline):
     model = JobLine
     extra = 0
     can_delete = False
-    readonly_fields = ("kind", "description", "staff", "unit_price", "quantity", "line_total", "commission_percent", "commission_amount")
+    readonly_fields = ("kind", "description", "catalog_product", "staff", "unit_price", "quantity", "line_total", "commission_percent", "commission_amount", "cost_amount")
     fields = readonly_fields
 
     def has_add_permission(self, request, obj=None):

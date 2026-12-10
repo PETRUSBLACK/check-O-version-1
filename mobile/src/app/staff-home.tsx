@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { router } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -49,8 +50,10 @@ export default function StaffHome() {
         <Text style={salonStyles.hint}>{d.salon}</Text>
       </View>
 
+      <Button title="New sale" icon="plus" onPress={() => router.push("/staff-sell")} />
+
       <View style={styles.hero}>
-        <Text style={styles.heroLabel}>The salon owes you</Text>
+        <Text style={styles.heroLabel}>Your shop owes you</Text>
         <Text style={styles.heroAmount}>{naira(d.balance.owed)}</Text>
         <Text style={styles.heroNote}>
           Earned {naira(d.balance.earned)} in total, paid to you so far {naira(d.balance.paid)}.

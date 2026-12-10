@@ -57,7 +57,7 @@ export default function DailyClose() {
   const diff = counted.trim() === "" ? null : Math.round((Number(counted) - Number(p.expected_cash)) * 100) / 100;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior="padding">
       <ScreenHeader title="Close the day" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 40, gap: 16 }}

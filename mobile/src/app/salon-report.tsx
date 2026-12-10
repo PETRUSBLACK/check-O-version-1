@@ -57,7 +57,7 @@ export default function SalonReport() {
             <Text style={styles.heroLabel}>Profit</Text>
             <Text style={[styles.heroAmount, Number(report.data.profit) < 0 && { color: "#FFB4AB" }]}>{naira(report.data.profit)}</Text>
             <Text style={styles.heroNote}>
-              {report.data.sales} {report.data.sales === 1 ? "sale" : "sales"} · takings minus staff commission minus expenses
+              {report.data.sales} {report.data.sales === 1 ? "sale" : "sales"} · takings minus staff commission, cost of goods and expenses
             </Text>
           </View>
 
@@ -65,6 +65,9 @@ export default function SalonReport() {
             <Line label="Takings" value={naira(report.data.takings)} />
             <Line label="Staff commission" value={`- ${naira(report.data.commission)}`} />
             <Line label="Salon keeps" value={naira(report.data.salon_keeps)} bold />
+            {Number(report.data.cost_of_goods ?? 0) > 0 ? (
+              <Line label="Cost of goods sold" value={`- ${naira(report.data.cost_of_goods ?? 0)}`} />
+            ) : null}
             <Line label="Expenses" value={`- ${naira(report.data.expenses)}`} />
             <Line label="Profit" value={naira(report.data.profit)} bold />
           </View>
@@ -90,6 +93,15 @@ export default function SalonReport() {
               <Text style={salonStyles.section}>Best-selling services</Text>
               {report.data.top_services.map((s) => (
                 <Line key={s.name} label={`${s.name} × ${s.count}`} value={naira(s.revenue)} />
+              ))}
+            </View>
+          ) : null}
+
+          {(report.data.top_products ?? []).length > 0 ? (
+            <View style={salonStyles.card}>
+              <Text style={salonStyles.section}>Best-selling products</Text>
+              {(report.data.top_products ?? []).map((p) => (
+                <Line key={p.name} label={`${p.name} × ${p.count}`} value={naira(p.revenue)} />
               ))}
             </View>
           ) : null}

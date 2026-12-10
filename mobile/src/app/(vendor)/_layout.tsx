@@ -23,8 +23,9 @@ export default function VendorTabsLayout() {
   const orders = useQuery({ queryKey: ["vendor-orders"], queryFn: ordersService.list });
   const waiting = (orders.data ?? []).filter(needsAction).length;
 
-  // Only a salon (category "Beauty & Salon") gets the Salon tab.
+  // Every shop gets a till: "Salon" for a Beauty & Salon shop, "Till" for any other.
   const shops = useQuery({ queryKey: ["my-shops"], queryFn: vendorService.myShops });
+  const hasShop = (shops.data ?? []).length > 0;
   const isSalon = (shops.data ?? []).some((s) => s.category === "beauty");
 
   return (
@@ -60,7 +61,11 @@ export default function VendorTabsLayout() {
       />
       <Tabs.Screen
         name="salon"
-        options={{ title: "Salon", tabBarIcon: tabIcon("scissors"), href: isSalon ? undefined : null }}
+        options={{
+          title: isSalon ? "Salon" : "Till",
+          tabBarIcon: tabIcon(isSalon ? "scissors" : "shopping-bag"),
+          href: hasShop ? undefined : null,
+        }}
       />
       <Tabs.Screen name="earnings" options={{ title: "Earnings", tabBarIcon: tabIcon("credit-card") }} />
       <Tabs.Screen name="products" options={{ title: "Products", tabBarIcon: tabIcon("package") }} />

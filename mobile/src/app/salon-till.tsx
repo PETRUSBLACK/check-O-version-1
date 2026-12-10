@@ -5,11 +5,12 @@ import { useMemo, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ProductPicker } from "../components/productPicker";
 import { Chip, ScreenHeader, salonStyles } from "../components/salonUi";
 import { Banner, Button, EmptyState, TextField } from "../components/ui";
 import { errorMessage } from "../config/api";
 import { useStatusBar } from "../hooks/useStatusBar";
-import { methodLabel, PayMethod, salonService } from "../services/salon";
+import { methodLabel, PayMethod, salonService, StockItem } from "../services/salon";
 import { colors, fonts, naira } from "../theme";
 
 type Line = {
@@ -20,6 +21,9 @@ type Line = {
   price: string;
   qty: string;
   staffId?: string;
+  /** Set when the line is a real product from the shop's catalogue, so the sale takes it off the stock. */
+  catalogId?: string;
+  stock?: number;
 };
 
 const num = (s: string) => {
@@ -35,6 +39,9 @@ export default function Till() {
   const profile = useQuery({ queryKey: ["salon-profile"], queryFn: salonService.profile });
   const staff = useQuery({ queryKey: ["salon-staff"], queryFn: salonService.staff });
   const services = useQuery({ queryKey: ["salon-services"], queryFn: salonService.services });
+  // The shelf is optional: if it can't load, a salon can still ring up services.
+  const shelf = useQuery({ queryKey: ["shop-stock", "till"], queryFn: () => salonService.stock() });
+  const products: StockItem[] = shelf.data ?? [];
 
   const [customer, setCustomer] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
@@ -43,6 +50,12 @@ export default function Till() {
   const [reference, setReference] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [counter, setCounter] = useState(1);
+
+  const inCart = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const l of lines) if (l.catalogId) m[l.catalogId] = (m[l.catalogId] ?? 0) + Math.max(1, Math.floor(num(l.qty) || 1));
+    return m;
+  }, [lines]);
 
   const total = useMemo(() => lines.reduce((sum, l) => sum + num(l.price) * Math.max(1, Math.floor(num(l.qty) || 1)), 0), [lines]);
 
@@ -55,7 +68,9 @@ export default function Till() {
       salonService.record({
         customer_name: customer.trim(),
         lines: lines.map((l) =>
-          l.kind === "service"
+          l.catalogId
+            ? { catalog_product: l.catalogId, staff: l.staffId, unit_price: num(l.price).toFixed(2), quantity: Math.max(1, Math.floor(num(l.qty) || 1)) }
+            : l.kind === "service"
             ? { service: l.serviceId, staff: l.staffId, unit_price: num(l.price).toFixed(2), quantity: Math.max(1, Math.floor(num(l.qty) || 1)) }
             : { product: l.name.trim(), staff: l.staffId, unit_price: num(l.price).toFixed(2), quantity: Math.max(1, Math.floor(num(l.qty) || 1)) },
         ),
@@ -68,6 +83,7 @@ export default function Till() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["salon-summary"] });
       queryClient.invalidateQueries({ queryKey: ["salon-jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["shop-stock"] });
       router.back();
     },
     onError: (e) => setProblem(errorMessage(e)),
@@ -108,6 +124,21 @@ export default function Till() {
     setLines((cur) => [...cur, { key: counter, kind: "service", serviceId: s.id, name: s.name, price: String(Number(s.price)), qty: "1", staffId: lastStaff }]);
     setCounter((c) => c + 1);
   };
+  const addCatalog = (item: StockItem) => {
+    const existing = lines.find((l) => l.catalogId === item.id);
+    if (existing) {
+      const next = Math.max(1, Math.floor(num(existing.qty) || 1)) + 1;
+      if (next > item.stock) return setProblem(`Only ${item.stock} of ${item.name} left.`);
+      setProblem(null);
+      return setLines((cur) => cur.map((l) => (l.key === existing.key ? { ...l, qty: String(next) } : l)));
+    }
+    setProblem(null);
+    setLines((cur) => [
+      ...cur,
+      { key: counter, kind: "product", catalogId: item.id, stock: item.stock, name: item.name, price: String(Number(item.price)), qty: "1" },
+    ]);
+    setCounter((c) => c + 1);
+  };
   const addProduct = () => {
     setLines((cur) => [...cur, { key: counter, kind: "product", name: "", price: "", qty: "1" }]);
     setCounter((c) => c + 1);
@@ -123,6 +154,7 @@ export default function Till() {
     if (lines.length === 0) return setProblem("Add at least one service or product.");
     for (const l of lines) {
       if (l.kind === "service" && !l.staffId) return setProblem(`Choose who did ${l.name}.`);
+      if (l.catalogId && Math.max(1, Math.floor(num(l.qty) || 1)) > (l.stock ?? 0)) return setProblem(`Only ${l.stock} of ${l.name} left.`);
       if (l.kind === "product" && !l.name.trim()) return setProblem("Type the name of the product.");
       if (!(num(l.price) >= 0) || l.price.trim() === "") return setProblem(`Enter the price for ${l.name || "the product"}.`);
     }
@@ -135,18 +167,18 @@ export default function Till() {
   const p = profile.data;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior="padding">
       <ScreenHeader title="New sale" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 40, gap: 16 }}
         keyboardShouldPersistTaps="handled"
       >
-        {services.data.length === 0 ? (
+        {services.data.length === 0 && products.length === 0 ? (
           <Banner tone="warning" icon="alert-triangle">
-            You have no services yet. Add your services and prices first (Salon, then Services and prices). You can still sell a product.
+            You have nothing to sell yet. Add your products under the Products tab, or your services and prices in the Salon tab.
           </Banner>
         ) : null}
-        {staff.data.length === 0 ? (
+        {services.data.length > 0 && staff.data.length === 0 ? (
           <Banner tone="warning" icon="alert-triangle">
             You have no staff yet. Add them first (Salon, then Staff and commission).
           </Banner>
@@ -154,21 +186,33 @@ export default function Till() {
 
         <TextField label="Customer name (optional)" value={customer} onChangeText={setCustomer} autoCapitalize="words" />
 
+        {services.data.length > 0 ? (
+          <View style={{ gap: 10 }}>
+            <Text style={salonStyles.section}>Services</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {services.data.map((s) => (
+                <Chip key={s.id} label={`${s.name} ${naira(s.price)}`} onPress={() => addService(s.id)} />
+              ))}
+            </View>
+          </View>
+        ) : null}
+
         <View style={{ gap: 10 }}>
-          <Text style={salonStyles.section}>What was done</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {services.data.map((s) => (
-              <Chip key={s.id} label={`${s.name} ${naira(s.price)}`} onPress={() => addService(s.id)} />
-            ))}
-            <Chip label="+ Product" onPress={addProduct} />
+          <Text style={salonStyles.section}>Products</Text>
+          <ProductPicker items={products} inCart={inCart} onAdd={addCatalog} />
+          <View style={{ flexDirection: "row" }}>
+            <Chip label="+ Something not in my list" onPress={addProduct} />
           </View>
         </View>
 
         {lines.map((l) => (
           <View key={l.key} style={salonStyles.card}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              {l.kind === "service" ? (
-                <Text style={[salonStyles.itemTitle, { flex: 1 }]}>{l.name}</Text>
+              {l.kind === "service" || l.catalogId ? (
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={salonStyles.itemTitle}>{l.name}</Text>
+                  {l.catalogId ? <Text style={salonStyles.itemMeta}>{l.stock} in stock</Text> : null}
+                </View>
               ) : (
                 <View style={{ flex: 1 }}>
                   <TextField label="Product" value={l.name} onChangeText={(t) => patch(l.key, { name: t })} placeholder="e.g. Hair cream" />

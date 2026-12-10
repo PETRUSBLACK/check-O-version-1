@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   RefreshControl,
@@ -20,6 +21,7 @@ import { salonStyles } from "../../components/salonUi";
 import { errorMessage } from "../../config/api";
 import { useStatusBar } from "../../hooks/useStatusBar";
 import { Job, methodLabel, PayMethod, salonService } from "../../services/salon";
+import { vendorService } from "../../services/vendor";
 import { colors, fonts, naira } from "../../theme";
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" });
@@ -30,6 +32,8 @@ export default function Salon() {
   const queryClient = useQueryClient();
   const summary = useQuery({ queryKey: ["salon-summary"], queryFn: () => salonService.summary() });
   const jobs = useQuery({ queryKey: ["salon-jobs"], queryFn: () => salonService.jobs() });
+  const shops = useQuery({ queryKey: ["my-shops"], queryFn: vendorService.myShops });
+  const isSalon = (shops.data ?? []).some((s) => s.category === "beauty");
 
   const [voiding, setVoiding] = useState<Job | null>(null);
   const [reason, setReason] = useState("");
@@ -60,7 +64,7 @@ export default function Salon() {
       <View style={[styles.centre, { paddingHorizontal: 20, gap: 14 }]}>
         <EmptyState
           icon="alert-circle"
-          title="Couldn't open your salon"
+          title="Couldn't open your till"
           body={errorMessage(summary.error ?? jobs.error)}
         />
         <Button
@@ -95,9 +99,17 @@ export default function Salon() {
           />
         }
       >
-        <Text style={styles.title}>Salon</Text>
+        <Text style={styles.title}>{isSalon ? "Salon" : "Till"}</Text>
 
         <Button title="New sale" icon="plus" onPress={() => router.push("/salon-till")} />
+
+        {(day.low_stock ?? 0) > 0 ? (
+          <Pressable accessibilityRole="button" onPress={() => router.push("/shop-stock?low=1")}>
+            <Banner tone="warning" icon="alert-triangle">
+              {day.low_stock === 1 ? "1 item is" : `${day.low_stock} items are`} running low. Tap to see what to restock.
+            </Banner>
+          </Pressable>
+        ) : null}
 
         <View style={styles.hero}>
           <Text style={styles.heroLabel}>Today's takings</Text>
@@ -122,7 +134,7 @@ export default function Salon() {
             <Text style={styles.smallAmount}>{naira(day.commission_owed_to_staff)}</Text>
           </View>
           <View style={[styles.small, { flex: 1 }]}>
-            <Text style={styles.smallLabel}>Salon keeps</Text>
+            <Text style={styles.smallLabel}>{isSalon ? "Salon keeps" : "Shop keeps"}</Text>
             <Text style={styles.smallAmount}>{naira(day.salon_keeps)}</Text>
           </View>
         </View>
@@ -148,7 +160,7 @@ export default function Salon() {
         <View style={{ gap: 10 }}>
           <Text style={salonStyles.section}>Today's sales</Text>
           {list.length === 0 ? (
-            <EmptyState icon="scissors" title="No sales yet today" body="Tap New sale when a customer pays." />
+            <EmptyState icon="shopping-bag" title="No sales yet today" body="Tap New sale when a customer pays." />
           ) : (
             list.map((j) => {
               const voided = j.status === "void";
@@ -186,6 +198,11 @@ export default function Salon() {
         </View>
 
         <View style={{ gap: 10 }}>
+          <Text style={salonStyles.section}>Stock</Text>
+          <MenuRow icon="package" label="Stock, restock and counts" onPress={() => router.push("/shop-stock")} />
+        </View>
+
+        <View style={{ gap: 10 }}>
           <Text style={salonStyles.section}>Money</Text>
           <MenuRow icon="lock" label="Close the day (count the cash)" onPress={() => router.push("/salon-close")} />
           <MenuRow icon="send" label="Staff pay" onPress={() => router.push("/salon-pay")} />
@@ -196,14 +213,14 @@ export default function Salon() {
         <View style={{ gap: 10 }}>
           <Text style={salonStyles.section}>Set up</Text>
           <MenuRow icon="users" label="Staff and commission" onPress={() => router.push("/salon-staff")} />
-          <MenuRow icon="scissors" label="Services and prices" onPress={() => router.push("/salon-services")} />
+          {isSalon ? <MenuRow icon="scissors" label="Services and prices" onPress={() => router.push("/salon-services")} /> : null}
           <MenuRow icon="settings" label="Till settings" onPress={() => router.push("/salon-settings")} />
           <MenuRow icon="activity" label="Activity trail" onPress={() => router.push("/salon-activity")} />
         </View>
       </ScrollView>
 
       <Modal visible={!!voiding} transparent animationType="fade" onRequestClose={() => setVoiding(null)}>
-        <View style={styles.backdrop}>
+        <KeyboardAvoidingView style={styles.backdrop} behavior="padding">
           <View style={styles.sheet}>
             <Text style={salonStyles.section}>Void this sale?</Text>
             <Text style={salonStyles.hint}>
@@ -243,7 +260,7 @@ export default function Salon() {
               }}
             />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </>
   );

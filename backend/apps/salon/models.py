@@ -136,6 +136,11 @@ class JobLine(UUIDTimeStampedModel):
     job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="lines")
     kind = models.CharField(max_length=10, choices=LineKind.choices)
     service = models.ForeignKey(Service, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    # A product from the shop's own catalogue, so the sale takes it off the same stock the
+    # online shop uses. Empty for services and for free-text product lines.
+    catalog_product = models.ForeignKey(
+        "products.Product", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
     staff = models.ForeignKey(Staff, null=True, blank=True, on_delete=models.PROTECT, related_name="job_lines")
     description = models.CharField(max_length=160)
     unit_price = models.DecimalField(max_digits=12, decimal_places=2)
@@ -144,6 +149,11 @@ class JobLine(UUIDTimeStampedModel):
     # Copied at the time of the job, so later rate changes never rewrite history.
     commission_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0.00"))
     commission_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    # What the goods cost the shop (cost price x quantity), copied at the time of the sale so
+    # the profit report stays right even if the cost price is changed later.
+    cost_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    # Set once the units of a voided sale have gone back on the shelf, so they return only once.
+    restocked = models.BooleanField(default=False)
 
     class Meta:
         ordering = ("created_at",)

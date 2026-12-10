@@ -49,7 +49,7 @@ export default function SalonSettings() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.sand }} behavior="padding">
       <ScreenHeader title="Till settings" />
       {profile.isPending ? (
         <View style={styles.centre}>

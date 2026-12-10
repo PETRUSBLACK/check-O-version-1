@@ -7,7 +7,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -95,13 +94,12 @@ export default function VendorOrderDetail() {
   const action = nextAction(data);
   const collecting = data.fulfilment_type === "pickup";
   const needsCode = action?.run === "collected";
-  const finished = !action && ["delivered", "collected", "cancelled", "expired"].includes(data.status);
   const canAct = action && (!needsCode || code.trim().length >= 4);
 
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: colors.sand }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior="padding"
     >
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <Pressable
@@ -113,27 +111,11 @@ export default function VendorOrderDetail() {
           <Feather name="chevron-left" size={22} color={colors.ink} />
         </Pressable>
         <Text style={styles.title}>#{data.id.slice(0, 8).toUpperCase()}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Refresh"
-          disabled={order.isFetching}
-          onPress={() => order.refetch()}
-          style={[styles.back, order.isFetching && { opacity: 0.5 }]}
-        >
-          <Feather name="refresh-cw" size={18} color={colors.ink} />
-        </Pressable>
       </View>
 
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 28, gap: 14 }}
         keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl
-            refreshing={order.isFetching && !order.isPending}
-            onRefresh={() => order.refetch()}
-            tintColor={colors.leaf}
-          />
-        }
       >
         <View style={styles.card}>
           <View style={styles.statusRow}>
@@ -147,17 +129,6 @@ export default function VendorOrderDetail() {
             </Text>
           </View>
         </View>
-
-        {/* Finished — say so, and show the way out */}
-        {finished ? (
-          <Banner tone={look.tone === "bad" ? "danger" : "info"} icon={look.tone === "bad" ? "x-circle" : "check-circle"}>
-            {look.tone === "bad"
-              ? `${look.label}. ${look.detail}`.trim()
-              : collecting
-                ? "Order complete. The customer has collected it."
-                : "Order complete. The customer has received it."}
-          </Banner>
-        ) : null}
 
         {/* What to pack */}
         <View style={styles.card}>
@@ -290,12 +261,6 @@ export default function VendorOrderDetail() {
               <Text style={styles.cancelLink}>I can't fulfil this order</Text>
             </Pressable>
           ) : null}
-        </View>
-      ) : null}
-
-      {finished ? (
-        <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-          <Button title="Back to orders" icon="arrow-left" onPress={() => router.replace("/(vendor)")} />
         </View>
       ) : null}
     </KeyboardAvoidingView>

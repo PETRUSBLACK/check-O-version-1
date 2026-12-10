@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.businesses.models import Business
+from apps.products.models import Product
 from core.permissions import IsVendorOrAdmin
 
 from rest_framework.permissions import BasePermission
@@ -21,11 +22,13 @@ from .models import ActivityEntry, DailyClose, Expense, Job, Service, Staff, Sta
 from .serializers import (
     ActivitySerializer, CloseInSerializer, CloseOutSerializer, CommissionsSerializer, ExpenseInSerializer,
     ExpenseOutSerializer, JobInSerializer, JobOutSerializer, LoginInSerializer, PayoutOutSerializer,
-    PayStaffSerializer, ProfileSerializer, ServiceSerializer, StaffSerializer,
+    PayStaffSerializer, ProfileSerializer, ServiceSerializer, StaffSerializer, CountSerializer, RestockSerializer,
+    StaffSellSerializer, StockLimitsSerializer,
 )
 from .services import (
-    SalonError, add_expense, close_day, close_preview, day_summary, give_staff_login, lagos_day_bounds, log_activity,
-    pay_staff, record_job, report, salon_profile, staff_dashboard, staff_overview, today_lagos, void_expense, void_job,
+    SalonError, add_expense, close_day, close_preview, count_stock, day_summary, give_staff_login, lagos_day_bounds,
+    log_activity, low_stock_count, pay_staff, record_job, report, restock, salon_profile, set_stock_limits,
+    staff_dashboard, staff_overview, stock_list, stock_row, today_lagos, void_expense, void_job,
 )
 
 
@@ -253,6 +256,10 @@ class JobListView(SalonView):
                     return Response({"detail": "That service is not in this salon."}, status=status.HTTP_400_BAD_REQUEST)
             if "product" in raw:
                 line["product"] = raw["product"]
+            if "catalog_product" in raw:
+                line["catalog_product"] = Product.objects.filter(pk=raw["catalog_product"], business=salon).first()
+                if line["catalog_product"] is None:
+                    return Response({"detail": "That product is not in this shop."}, status=status.HTTP_400_BAD_REQUEST)
             if "staff" in raw:
                 line["staff"] = Staff.objects.filter(pk=raw["staff"], salon=salon).first()
                 if line["staff"] is None:
@@ -293,7 +300,7 @@ class SummaryView(SalonView):
             day = _day(request)
         except SalonError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(day_summary(salon, day))
+        return Response({**day_summary(salon, day), "low_stock": low_stock_count(salon)})
 
 
 # ─── Phase 2: daily close, pay, expenses, report, activity ────────────────────
@@ -430,6 +437,64 @@ class ActivityView(SalonView):
         return Response(ActivitySerializer(rows, many=True).data)
 
 
+# ─── Stock: what is on the shelf, restocks and counts ─────────────────────────
+
+class StockListView(SalonView):
+    """The shop's products with their stock. ?q= searches by name, ?low=1 shows only what is running low."""
+
+    def get(self, request):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        rows = stock_list(
+            salon, search=request.query_params.get("q", ""), only_low=request.query_params.get("low") == "1",
+            only_active=request.query_params.get("all") != "1",
+        )
+        return Response(rows)
+
+
+class StockDetailView(SalonView):
+    def patch(self, request, pk):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        ser = StockLimitsSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            product = set_stock_limits(salon=salon, product_id=pk, user=request.user, **ser.validated_data)
+        except SalonError as exc:
+            return _bad(exc)
+        return Response(stock_row(product, with_cost=True))
+
+
+class StockRestockView(SalonView):
+    def post(self, request, pk):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        ser = RestockSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            product = restock(salon=salon, product_id=pk, quantity=ser.validated_data["quantity"], note=ser.validated_data["note"], user=request.user)
+        except SalonError as exc:
+            return _bad(exc)
+        return Response(stock_row(product, with_cost=True))
+
+
+class StockCountView(SalonView):
+    def post(self, request, pk):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        ser = CountSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            product = count_stock(salon=salon, product_id=pk, counted=ser.validated_data["counted"], reason=ser.validated_data["reason"], user=request.user)
+        except SalonError as exc:
+            return _bad(exc)
+        return Response(stock_row(product, with_cost=True))
+
+
 # ─── Phase 3: staff logins ────────────────────────────────────────────────────
 
 class StaffLoginView(SalonView):
@@ -474,3 +539,45 @@ class MyDashboardView(APIView):
     def get(self, request):
         staff = Staff.objects.select_related("salon").get(user=request.user, is_active=True)
         return Response(staff_dashboard(staff))
+
+
+class MyCatalogView(APIView):
+    """The products a staff member may sell, with price and stock but never the shop's cost price."""
+
+    permission_classes = [IsAuthenticated, IsSalonStaff]
+
+    def get(self, request):
+        staff = Staff.objects.select_related("salon").get(user=request.user, is_active=True)
+        rows = stock_list(staff.salon, search=request.query_params.get("q", ""), with_cost=False)
+        return Response(rows)
+
+
+class MySellView(APIView):
+    """
+    A staff member rings up a sale. It is recorded against them, at the catalogue price,
+    for catalogue products only. They cannot change prices, void sales or touch stock counts.
+    """
+
+    permission_classes = [IsAuthenticated, IsSalonStaff]
+
+    def post(self, request):
+        staff = Staff.objects.select_related("salon").get(user=request.user, is_active=True)
+        salon = staff.salon
+        ser = StaffSellSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+        lines = []
+        for raw in data["lines"]:
+            product = Product.objects.filter(pk=raw["catalog_product"], business=salon).first()
+            if product is None:
+                return Response({"detail": "That product is not in this shop."}, status=status.HTTP_400_BAD_REQUEST)
+            lines.append({"catalog_product": product, "quantity": raw["quantity"], "staff": staff})
+        try:
+            job = record_job(
+                salon=salon, user=request.user, lines=lines, payments=list(data["payments"]),
+                customer_name=data["customer_name"], customer_phone=data["customer_phone"],
+            )
+        except SalonError as exc:
+            return _bad(exc)
+        job = Job.objects.prefetch_related("lines__staff", "payments").get(pk=job.pk)
+        return Response(JobOutSerializer(job).data, status=status.HTTP_201_CREATED)

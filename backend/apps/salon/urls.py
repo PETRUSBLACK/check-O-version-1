@@ -20,4 +20,10 @@ urlpatterns = [
     path("salon/activity/", views.ActivityView.as_view(), name="salon-activity"),
     path("salon/staff/<uuid:pk>/login/", views.StaffLoginView.as_view(), name="salon-staff-login"),
     path("salon/my/", views.MyDashboardView.as_view(), name="salon-my"),
+    path("salon/my/catalog/", views.MyCatalogView.as_view(), name="salon-my-catalog"),
+    path("salon/my/sell/", views.MySellView.as_view(), name="salon-my-sell"),
+    path("salon/stock/", views.StockListView.as_view(), name="salon-stock"),
+    path("salon/stock/<uuid:pk>/", views.StockDetailView.as_view(), name="salon-stock-detail"),
+    path("salon/stock/<uuid:pk>/restock/", views.StockRestockView.as_view(), name="salon-stock-restock"),
+    path("salon/stock/<uuid:pk>/count/", views.StockCountView.as_view(), name="salon-stock-count"),
 ]
