@@ -378,6 +378,25 @@ Paystack's fee is roughly 1.5% plus ₦100 (confirm the current rate), so a rate
 
 ---
 
+### Shop till and stock (built)
+
+The salon tool is now a **shop till for any business**. Every seller gets a Till tab (Salon for a Beauty & Hair or Salon & Spa shop).
+
+- **Selling products.** The owner searches the shop's own products and rings them up. A sale takes the items off the same stock the online shop sells from, so a till sale and an online order can never sell the same unit twice. Selling more than is in stock is refused. Voiding a sale puts the items back once.
+- **Stock screen.** Goods that came in, a stock count (a difference needs a reason), the warning level, the cost price and the selling price. Changing the price is written to the activity trail. Sales already made keep the price they were sold at.
+- **Low-stock alerts.** When a sale takes an item down to its warning level the owner gets a message in the app inbox straight away, and the till home shows a banner. Phone push notifications are not built yet.
+- **Profit.** The report now takes off the cost of the goods sold as well as commission and expenses.
+
+### Front desk (receptionist) and the Windows version (built)
+
+- The owner creates a receptionist login (Till tab, then Front desk). She can ring up sales at the listed prices, choose which staff member did the work, take split payments, and read the sales she rang up today.
+- She cannot see commission, takings or reports, change a price, edit or void anything, or reach any owner screen. Every owner endpoint is closed to her role, and tests check each one. Only the owner can add staff, set commission, and edit or cancel records.
+- The same app runs in a browser on Windows (Expo web build). The receptionist signs in with the same login on a PC or on her phone. The web build is hosted as a free Render static site and talks to the same server. It needs the site's address added to `CORS_ALLOWED_ORIGINS` on the API.
+
+### Categories
+
+The old "Beauty & Salon" category is now two: **Beauty & Hair** and **Salon & Spa**. Both get the salon tools. The Beauty tile on the home screen shows shops from both.
+
 ## Payment Gateways
 
 | Provider | Use Case | Webhook |

@@ -20,7 +20,7 @@ import { Banner, Button, EmptyState } from "../../components/ui";
 import { salonStyles } from "../../components/salonUi";
 import { errorMessage } from "../../config/api";
 import { useStatusBar } from "../../hooks/useStatusBar";
-import { Job, methodLabel, PayMethod, salonService } from "../../services/salon";
+import { isSalonCategory, Job, methodLabel, PayMethod, salonService } from "../../services/salon";
 import { vendorService } from "../../services/vendor";
 import { colors, fonts, naira } from "../../theme";
 
@@ -33,7 +33,7 @@ export default function Salon() {
   const summary = useQuery({ queryKey: ["salon-summary"], queryFn: () => salonService.summary() });
   const jobs = useQuery({ queryKey: ["salon-jobs"], queryFn: () => salonService.jobs() });
   const shops = useQuery({ queryKey: ["my-shops"], queryFn: vendorService.myShops });
-  const isSalon = (shops.data ?? []).some((s) => s.category === "beauty");
+  const isSalon = (shops.data ?? []).some((s) => isSalonCategory(s.category));
 
   const [voiding, setVoiding] = useState<Job | null>(null);
   const [reason, setReason] = useState("");
@@ -213,6 +213,7 @@ export default function Salon() {
         <View style={{ gap: 10 }}>
           <Text style={salonStyles.section}>Set up</Text>
           <MenuRow icon="users" label="Staff and commission" onPress={() => router.push("/salon-staff")} />
+          <MenuRow icon="monitor" label="Front desk (receptionist login)" onPress={() => router.push("/salon-frontdesk")} />
           {isSalon ? <MenuRow icon="scissors" label="Services and prices" onPress={() => router.push("/salon-services")} /> : null}
           <MenuRow icon="settings" label="Till settings" onPress={() => router.push("/salon-settings")} />
           <MenuRow icon="activity" label="Activity trail" onPress={() => router.push("/salon-activity")} />

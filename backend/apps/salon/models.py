@@ -74,6 +74,28 @@ class Staff(UUIDTimeStampedModel):
         return self.name
 
 
+class FrontDesk(UUIDTimeStampedModel):
+    """
+    A receptionist. She can ring up sales and choose who did the work, and nothing else:
+    she cannot see commission or takings, change a price, or edit or void anything.
+    """
+
+    salon = models.ForeignKey("businesses.Business", on_delete=models.CASCADE, related_name="salon_frontdesk")
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="salon_frontdesk_profile",
+    )
+    name = models.CharField(max_length=120)
+    phone = models.CharField(max_length=30, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ("name",)
+        verbose_name = "Front desk login"
+
+    def __str__(self):
+        return self.name
+
+
 class Service(UUIDTimeStampedModel):
     salon = models.ForeignKey("businesses.Business", on_delete=models.CASCADE, related_name="salon_services")
     name = models.CharField(max_length=120)

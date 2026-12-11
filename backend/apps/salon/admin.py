@@ -6,7 +6,7 @@ staff can look when helping an owner, but jobs cannot be edited or deleted here.
 """
 from django.contrib import admin
 
-from .models import Job, JobLine, JobPayment, SalonProfile, Service, Staff, StaffCommission
+from .models import FrontDesk, Job, JobLine, JobPayment, SalonProfile, Service, Staff, StaffCommission
 
 
 class ReadOnly(admin.ModelAdmin):
@@ -94,3 +94,8 @@ class DailyCloseAdmin(ReadOnly):
 class ActivityEntryAdmin(ReadOnly):
     list_display = ("created_at", "salon", "user", "action", "detail")
     list_filter = ("action", "salon")
+
+
+@admin.register(FrontDesk)
+class FrontDeskAdmin(ReadOnly):
+    list_display = ("name", "salon", "is_active")

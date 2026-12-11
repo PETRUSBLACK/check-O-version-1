@@ -214,20 +214,84 @@ export const salonService = {
     payments: { method: PayMethod; amount: string; reference?: string }[];
   }) => (await api.post<Job>("/salon/my/sell/", body)).data,
 
+  // Owner: the receptionist logins
+  frontDesk: async () => (await api.get<FrontDeskPerson[]>("/salon/desk-users/")).data,
+  addFrontDesk: async (body: { name: string; phone?: string; email: string; password: string }) =>
+    (await api.post<FrontDeskPerson>("/salon/desk-users/", body)).data,
+  resetFrontDesk: async (id: string, body: { email: string; password: string }) =>
+    (await api.post<FrontDeskPerson>(`/salon/desk-users/${id}/login/`, body)).data,
+  removeFrontDesk: async (id: string) => {
+    await api.delete(`/salon/desk-users/${id}/`);
+  },
+
+  // Receptionist: sell and read her own sales, nothing else
+  deskHome: async () => (await api.get<DeskHome>("/salon/desk/")).data,
+  deskStaff: async () => (await api.get<DeskStaff[]>("/salon/desk/staff/")).data,
+  deskServices: async () => (await api.get<DeskService[]>("/salon/desk/services/")).data,
+  deskCatalog: async () => (await api.get<StockItem[]>("/salon/desk/catalog/")).data,
+  deskSales: async () => (await api.get<DeskJob[]>("/salon/desk/sales/")).data,
+  deskSell: async (body: {
+    customer_name?: string;
+    lines: { service?: string; catalog_product?: string; staff?: string; quantity: number }[];
+    payments: { method: PayMethod; amount: string; reference?: string }[];
+  }) => (await api.post<DeskJob>("/salon/desk/sell/", body)).data,
+
   stock: async (params?: { q?: string; low?: boolean }) =>
     (await api.get<StockItem[]>("/salon/stock/", { params: { ...(params?.q ? { q: params.q } : {}), ...(params?.low ? { low: "1" } : {}) } })).data,
   restock: async (id: string, body: { quantity: number; note?: string }) =>
     (await api.post<StockItem>(`/salon/stock/${id}/restock/`, body)).data,
   countStock: async (id: string, body: { counted: number; reason?: string }) =>
     (await api.post<StockItem>(`/salon/stock/${id}/count/`, body)).data,
-  stockLimits: async (id: string, body: { low_stock_threshold?: number; cost_price?: string }) =>
+  stockLimits: async (id: string, body: { low_stock_threshold?: number; cost_price?: string; price?: string }) =>
     (await api.patch<StockItem>(`/salon/stock/${id}/`, body)).data,
 
   summary: async (date?: string) => (await api.get<DaySummary>("/salon/summary/", { params: date ? { date } : {} })).data,
 };
 
 /** Refresh everything on screen that depends on the till. */
-export const salonKeys = ["salon-summary", "salon-jobs", "shop-stock", "salon-my", "salon-my-catalog"] as const;
+/** The two kinds of shop that get the salon extras (services, staff commission). */
+export const isSalonCategory = (category?: string) => category === "beauty_hair" || category === "salon_spa";
+
+export interface FrontDeskPerson {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  is_active: boolean;
+}
+
+export interface DeskHome {
+  name: string;
+  salon: string;
+  cash_allowed: boolean;
+  today: { sales: number; total: string };
+}
+
+export interface DeskStaff {
+  id: string;
+  name: string;
+  role: string;
+}
+
+export interface DeskService {
+  id: string;
+  name: string;
+  price: string;
+  duration_minutes: number | null;
+}
+
+/** A sale as the front desk sees it. Deliberately has no commission anywhere. */
+export interface DeskJob {
+  id: string;
+  created_at: string;
+  customer_name: string;
+  total: string;
+  status: "done" | "voided";
+  lines: { id: string; kind: string; description: string; staff_name: string | null; unit_price: string; quantity: number; line_total: string }[];
+  payments: { id: string; method: PayMethod; amount: string; reference: string }[];
+}
+
+export const salonKeys = ["salon-summary", "salon-jobs", "shop-stock", "salon-my", "salon-my-catalog", "salon-desk", "salon-desk-sales", "salon-frontdesk"] as const;
 
 export const methodLabel: Record<PayMethod, string> = { cash: "Cash", transfer: "Transfer", card: "Card / POS" };
 

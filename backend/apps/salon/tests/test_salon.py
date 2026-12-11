@@ -17,7 +17,7 @@ def make_salon(slug):
     shop = Business.objects.create(
         owner=owner, name=slug.title(), slug=slug, legal_name=slug.title() + " Ltd",
         registration_number="RC" + slug[:6].upper(), status=BusinessStatus.APPROVED,
-        category=BusinessCategory.BEAUTY,
+        category=BusinessCategory.SALON_SPA,
     )
     return owner, shop
 
@@ -273,7 +273,7 @@ class PrivacyTest(Base):
     def test_one_owner_with_two_shops_picks_with_business_id(self):
         second = Business.objects.create(
             owner=self.owner, name="Second", slug="second", legal_name="Second Ltd",
-            registration_number="RC9999", status=BusinessStatus.APPROVED, category=BusinessCategory.BEAUTY,
+            registration_number="RC9999", status=BusinessStatus.APPROVED, category=BusinessCategory.SALON_SPA,
         )
         api = APIClient()
         api.force_authenticate(self.owner)

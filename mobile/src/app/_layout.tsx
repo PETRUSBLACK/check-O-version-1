@@ -55,6 +55,8 @@ export default function RootLayout() {
   const selling = signedIn && user?.role === "vendor";
   // A salon staff member sees one screen: their own work and pay.
   const staffSide = signedIn && user?.role === "salon_staff";
+  // The receptionist sees the front desk: sell, and read her own sales. Works in a browser on Windows too.
+  const deskSide = signedIn && user?.role === "salon_frontdesk";
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -84,12 +86,17 @@ export default function RootLayout() {
             <Stack.Screen name="salon-report" />
             <Stack.Screen name="salon-activity" />
             <Stack.Screen name="shop-stock" />
+            <Stack.Screen name="salon-frontdesk" />
           </Stack.Protected>
           <Stack.Protected guard={staffSide}>
             <Stack.Screen name="staff-home" />
             <Stack.Screen name="staff-sell" />
           </Stack.Protected>
-          <Stack.Protected guard={signedIn && !selling && !staffSide}>
+          <Stack.Protected guard={deskSide}>
+            <Stack.Screen name="desk-home" />
+            <Stack.Screen name="desk-sell" />
+          </Stack.Protected>
+          <Stack.Protected guard={signedIn && !selling && !staffSide && !deskSide}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="shop/[id]" />
             <Stack.Screen name="product/[id]" />

@@ -2,7 +2,7 @@ import { api, tokens } from "../config/api";
 
 // Mirrors the backend: apps/users (UserSerializer, RegisterSerializer)
 
-export type UserRole = "customer" | "vendor" | "admin" | "salon_staff";
+export type UserRole = "customer" | "vendor" | "admin" | "salon_staff" | "salon_frontdesk";
 
 export interface User {
   id: string;

@@ -13,7 +13,7 @@ from apps.products.models import InventoryMovement, Product
 
 from .models import (
     ActivityEntry, DailyClose, Expense, ExpenseCategory, Job, JobLine, JobPayment, JobStatus, LineKind, PaymentMethod,
-    SalonProfile, Service, Staff, StaffCommission, StaffPayout,
+    FrontDesk, SalonProfile, Service, Staff, StaffCommission, StaffPayout,
 )
 
 LAGOS = dt_timezone(timedelta(hours=1))
@@ -337,9 +337,16 @@ def count_stock(*, salon, product_id, counted: int, reason: str, user) -> Produc
 
 
 @transaction.atomic
-def set_stock_limits(*, salon, product_id, low_stock_threshold=None, cost_price=None, user) -> Product:
+def set_stock_limits(*, salon, product_id, low_stock_threshold=None, cost_price=None, price=None, user) -> Product:
     product = _owned_product(salon, product_id)
     fields = ["updated_at"]
+    old_price = product.price
+    if price is not None:
+        new_price = money(price)
+        if new_price < 0:
+            raise SalonError("The price cannot be negative.")
+        product.price = new_price
+        fields.append("price")
     if low_stock_threshold is not None:
         if int(low_stock_threshold) < 0:
             raise SalonError("The warning level cannot be negative.")
@@ -353,6 +360,8 @@ def set_stock_limits(*, salon, product_id, low_stock_threshold=None, cost_price=
         product.cost_price = cost
         fields.append("cost_price")
     product.save(update_fields=fields)
+    if price is not None and product.price != old_price:
+        log_activity(salon, user, "price_changed", f"{product.name}: ₦{old_price:,.2f} to ₦{product.price:,.2f}")
     log_activity(salon, user, "stock_limits", f"{product.name}: warning level {product.low_stock_threshold}, cost ₦{product.cost_price:,.2f}")
     transaction.on_commit(lambda: tell_owner_if_low(salon))
     return product
@@ -608,6 +617,89 @@ def give_staff_login(*, salon, staff: Staff, email: str, password: str, user) ->
     staff.save(update_fields=["user", "updated_at"])
     log_activity(salon, user, "staff_login_created", f"Login created for {staff.name}")
     return staff
+
+
+@transaction.atomic
+def create_frontdesk(*, salon, name: str, phone: str, email: str, password: str, user) -> FrontDesk:
+    """The owner gives a receptionist her own login. It is limited to the front desk screens."""
+    from apps.users.models import UserRole
+
+    User = get_user_model()
+    name = (name or "").strip()
+    if not name:
+        raise SalonError("Enter the receptionist's name.")
+    email = (email or "").strip().lower()
+    if "@" not in email:
+        raise SalonError("Enter a valid email address.")
+    try:
+        validate_password(password)
+    except DjangoValidationError as exc:
+        raise SalonError(" ".join(exc.messages))
+    if User.objects.filter(email__iexact=email).exists():
+        raise SalonError("Another account already uses that email.")
+    parts = name.split(" ", 1)
+    login = User.objects.create_user(
+        email=email, password=password, role=UserRole.SALON_FRONTDESK,
+        first_name=parts[0], last_name=parts[1] if len(parts) > 1 else "",
+    )
+    desk = FrontDesk.objects.create(salon=salon, user=login, name=name, phone=(phone or "").strip())
+    log_activity(salon, user, "frontdesk_added", f"Front desk login created for {name}")
+    return desk
+
+
+@transaction.atomic
+def reset_frontdesk_login(*, salon, desk: FrontDesk, email: str, password: str, user) -> FrontDesk:
+    User = get_user_model()
+    if desk.salon_id != salon.pk:
+        raise SalonError("That person works at a different shop.")
+    email = (email or "").strip().lower()
+    if "@" not in email:
+        raise SalonError("Enter a valid email address.")
+    try:
+        validate_password(password)
+    except DjangoValidationError as exc:
+        raise SalonError(" ".join(exc.messages))
+    login = desk.user
+    if login is None:
+        raise SalonError("This person has no login. Add her again.")
+    if login.email != email and User.objects.filter(email__iexact=email).exclude(pk=login.pk).exists():
+        raise SalonError("Another account already uses that email.")
+    login.email = email
+    login.set_password(password)
+    login.is_active = True
+    login.save()
+    desk.is_active = True
+    desk.save(update_fields=["is_active", "updated_at"])
+    log_activity(salon, user, "frontdesk_login_reset", f"Login reset for {desk.name}")
+    return desk
+
+
+@transaction.atomic
+def remove_frontdesk(*, salon, desk: FrontDesk, user) -> None:
+    """Switch a receptionist off. She can no longer sign in; the sales she recorded stay."""
+    if desk.salon_id != salon.pk:
+        raise SalonError("That person works at a different shop.")
+    desk.is_active = False
+    desk.save(update_fields=["is_active", "updated_at"])
+    if desk.user_id:
+        desk.user.is_active = False
+        desk.user.save(update_fields=["is_active"])
+    log_activity(salon, user, "frontdesk_removed", f"Front desk login removed for {desk.name}")
+
+
+def desk_overview(desk: FrontDesk) -> dict:
+    """What a receptionist sees on her home screen: her own sales today, and nothing about commission."""
+    today = today_lagos()
+    start, end = lagos_day_bounds(today)
+    mine = Job.objects.filter(
+        salon=desk.salon, recorded_by=desk.user, status=JobStatus.DONE, created_at__gte=start, created_at__lt=end,
+    )
+    return {
+        "name": desk.name,
+        "salon": desk.salon.name,
+        "cash_allowed": salon_profile(desk.salon).cash_allowed,
+        "today": {"sales": mine.count(), "total": money(mine.aggregate(t=Sum("total"))["t"] or 0)},
+    }
 
 
 def staff_dashboard(staff: Staff) -> dict:

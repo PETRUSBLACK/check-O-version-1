@@ -19,7 +19,7 @@ export const HOME_CATEGORIES: CategoryLook[] = [
   { label: "Kitchens", value: "restaurant", icon: "silverware-fork-knife", tint: "#F8E1D6", ink: "#8A3A16" },
   { label: "Phones", value: "electronics", icon: "cellphone", tint: "#E1E8F4", ink: colors.blue },
   { label: "Fashion", value: "fashion", icon: "hanger", tint: "#EDE3F3", ink: "#5B2F7A" },
-  { label: "Beauty", value: "beauty", icon: "lipstick", tint: "#F6DDE5", ink: "#8A2448" },
+  { label: "Beauty", value: "beauty_hair,salon_spa", icon: "lipstick", tint: "#F6DDE5", ink: "#8A2448" },
   { label: "Health", value: "health", icon: "heart-pulse", tint: "#E4EBE8", ink: "#2E4A40" },
   { label: "All shops", value: "", icon: "dots-grid", tint: "#ECEAE3", ink: colors.ink },
 ];

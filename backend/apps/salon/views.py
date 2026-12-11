@@ -18,17 +18,19 @@ from core.permissions import IsVendorOrAdmin
 
 from rest_framework.permissions import BasePermission
 
-from .models import ActivityEntry, DailyClose, Expense, Job, Service, Staff, StaffCommission, StaffPayout
+from .models import ActivityEntry, DailyClose, Expense, FrontDesk, Job, Service, Staff, StaffCommission, StaffPayout
 from .serializers import (
     ActivitySerializer, CloseInSerializer, CloseOutSerializer, CommissionsSerializer, ExpenseInSerializer,
     ExpenseOutSerializer, JobInSerializer, JobOutSerializer, LoginInSerializer, PayoutOutSerializer,
     PayStaffSerializer, ProfileSerializer, ServiceSerializer, StaffSerializer, CountSerializer, RestockSerializer,
-    StaffSellSerializer, StockLimitsSerializer,
+    StaffSellSerializer, StockLimitsSerializer, DeskJobOutSerializer, DeskSellSerializer, FrontDeskCreateSerializer,
+    FrontDeskLoginSerializer, FrontDeskOutSerializer,
 )
 from .services import (
     SalonError, add_expense, close_day, close_preview, count_stock, day_summary, give_staff_login, lagos_day_bounds,
     log_activity, low_stock_count, pay_staff, record_job, report, restock, salon_profile, set_stock_limits,
-    staff_dashboard, staff_overview, stock_list, stock_row, today_lagos, void_expense, void_job,
+    staff_dashboard, staff_overview, stock_list, stock_row, today_lagos, void_expense, void_job, create_frontdesk,
+    desk_overview, remove_frontdesk, reset_frontdesk_login,
 )
 
 
@@ -495,6 +497,57 @@ class StockCountView(SalonView):
         return Response(stock_row(product, with_cost=True))
 
 
+# ─── Front desk logins (the owner manages them) ───────────────────────────────
+
+class FrontDeskListView(SalonView):
+    def get(self, request):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        rows = FrontDesk.objects.filter(salon=salon, is_active=True).select_related("user")
+        return Response(FrontDeskOutSerializer(rows, many=True).data)
+
+    def post(self, request):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        ser = FrontDeskCreateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        try:
+            desk = create_frontdesk(salon=salon, name=d["name"], phone=d["phone"], email=d["email"], password=d["password"], user=request.user)
+        except SalonError as exc:
+            return _bad(exc)
+        return Response(FrontDeskOutSerializer(desk).data, status=status.HTTP_201_CREATED)
+
+
+class FrontDeskDetailView(SalonView):
+    def delete(self, request, pk):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        desk = get_object_or_404(FrontDesk, pk=pk, salon=salon)
+        remove_frontdesk(salon=salon, desk=desk, user=request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class FrontDeskLoginView(SalonView):
+    """Reset a receptionist's email or password."""
+
+    def post(self, request, pk):
+        salon = self.salon(request)
+        if not salon:
+            return self._no_salon
+        desk = get_object_or_404(FrontDesk, pk=pk, salon=salon)
+        ser = FrontDeskLoginSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            desk = reset_frontdesk_login(salon=salon, desk=desk, email=ser.validated_data["email"], password=ser.validated_data["password"], user=request.user)
+        except SalonError as exc:
+            return _bad(exc)
+        return Response(FrontDeskOutSerializer(desk).data)
+
+
 # ─── Phase 3: staff logins ────────────────────────────────────────────────────
 
 class StaffLoginView(SalonView):
@@ -581,3 +634,97 @@ class MySellView(APIView):
             return _bad(exc)
         job = Job.objects.prefetch_related("lines__staff", "payments").get(pk=job.pk)
         return Response(JobOutSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+# ─── The front desk: sell, and nothing more ───────────────────────────────────
+
+class IsFrontDesk(BasePermission):
+    """A signed-in receptionist with an active front desk record."""
+
+    def has_permission(self, request, view):
+        u = request.user
+        if not (u and u.is_authenticated and getattr(u, "role", None) == "salon_frontdesk"):
+            return False
+        return FrontDesk.objects.filter(user=u, is_active=True).exists()
+
+
+class DeskView(APIView):
+    permission_classes = [IsAuthenticated, IsFrontDesk]
+
+    def desk(self, request) -> FrontDesk:
+        return FrontDesk.objects.select_related("salon", "user").get(user=request.user, is_active=True)
+
+
+class DeskHomeView(DeskView):
+    def get(self, request):
+        return Response(desk_overview(self.desk(request)))
+
+
+class DeskStaffView(DeskView):
+    """Who can be chosen for a job. Names and roles only; never commission."""
+
+    def get(self, request):
+        rows = Staff.objects.filter(salon=self.desk(request).salon, is_active=True)
+        return Response([{"id": str(s.pk), "name": s.name, "role": s.role} for s in rows])
+
+
+class DeskServicesView(DeskView):
+    def get(self, request):
+        rows = Service.objects.filter(salon=self.desk(request).salon, is_active=True)
+        return Response([{"id": str(s.pk), "name": s.name, "price": s.price, "duration_minutes": s.duration_minutes} for s in rows])
+
+
+class DeskCatalogView(DeskView):
+    def get(self, request):
+        return Response(stock_list(self.desk(request).salon, search=request.query_params.get("q", ""), with_cost=False))
+
+
+class DeskSellView(DeskView):
+    """Ring up a sale at the listed prices. The receptionist cannot change a price, void or edit."""
+
+    def post(self, request):
+        desk = self.desk(request)
+        salon = desk.salon
+        ser = DeskSellSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+        lines = []
+        for raw in data["lines"]:
+            line = {"quantity": raw["quantity"]}
+            if "staff" in raw:
+                line["staff"] = Staff.objects.filter(pk=raw["staff"], salon=salon, is_active=True).first()
+                if line["staff"] is None:
+                    return Response({"detail": "That staff member is not at this shop."}, status=status.HTTP_400_BAD_REQUEST)
+            if "service" in raw:
+                line["service"] = Service.objects.filter(pk=raw["service"], salon=salon, is_active=True).first()
+                if line["service"] is None:
+                    return Response({"detail": "That service is not offered here."}, status=status.HTTP_400_BAD_REQUEST)
+            elif "catalog_product" in raw:
+                line["catalog_product"] = Product.objects.filter(pk=raw["catalog_product"], business=salon).first()
+                if line["catalog_product"] is None:
+                    return Response({"detail": "That product is not in this shop."}, status=status.HTTP_400_BAD_REQUEST)
+            else:
+                return Response({"detail": "Each line needs a service or a product."}, status=status.HTTP_400_BAD_REQUEST)
+            lines.append(line)
+        try:
+            job = record_job(
+                salon=salon, user=request.user, lines=lines, payments=list(data["payments"]),
+                customer_name=data["customer_name"], customer_phone=data["customer_phone"],
+            )
+        except SalonError as exc:
+            return _bad(exc)
+        job = Job.objects.prefetch_related("lines__staff", "payments").get(pk=job.pk)
+        return Response(DeskJobOutSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+class DeskSalesView(DeskView):
+    """The sales this receptionist rang up today. Read only."""
+
+    def get(self, request):
+        desk = self.desk(request)
+        start, end = lagos_day_bounds(today_lagos())
+        jobs = (
+            Job.objects.filter(salon=desk.salon, recorded_by=request.user, created_at__gte=start, created_at__lt=end)
+            .prefetch_related("lines__staff", "payments")
+        )
+        return Response(DeskJobOutSerializer(jobs, many=True).data)

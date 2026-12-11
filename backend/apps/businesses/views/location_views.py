@@ -106,7 +106,9 @@ class NearbyShopsView(APIView):
 
         # Filter by category if provided
         if category_filter:
-            locations = locations.filter(business__category=category_filter)
+            # One category, or several separated by commas (the Beauty tile asks for two).
+            wanted = [c.strip() for c in category_filter.split(",") if c.strip()]
+            locations = locations.filter(business__category__in=wanted)
         if city_filter:
             locations = locations.filter(city__iexact=city_filter)
 

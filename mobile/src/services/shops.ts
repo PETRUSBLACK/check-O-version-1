@@ -39,7 +39,8 @@ export type ShopCategory =
   | "pharmacy"
   | "restaurant"
   | "fashion"
-  | "beauty"
+  | "beauty_hair"
+  | "salon_spa"
   | "electronics"
   | "health"
   | "retail";

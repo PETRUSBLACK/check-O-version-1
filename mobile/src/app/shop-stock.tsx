@@ -87,6 +87,7 @@ function StockRow({ item, open, onToggle }: { item: StockItem; open: boolean; on
   const [reason, setReason] = useState("");
   const [level, setLevel] = useState(String(item.low_stock_threshold));
   const [cost, setCost] = useState(item.cost_price ? String(Number(item.cost_price)) : "");
+  const [price, setPrice] = useState(String(Number(item.price)));
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
@@ -120,8 +121,9 @@ function StockRow({ item, open, onToggle }: { item: StockItem; open: boolean; on
       salonService.stockLimits(item.id, {
         low_stock_threshold: Number(level),
         ...(cost.trim() ? { cost_price: Number(cost).toFixed(2) } : {}),
+        ...(price.trim() ? { price: Number(price).toFixed(2) } : {}),
       }),
-    onSuccess: () => finish("Saved."),
+    onSuccess: (r) => { setPrice(String(Number(r.price))); finish("Saved."); },
     onError: fail,
   });
 
@@ -187,9 +189,10 @@ function StockRow({ item, open, onToggle }: { item: StockItem; open: boolean; on
 
           {mode === "limits" ? (
             <>
+              <TextField label="Selling price (₦)" value={price} onChangeText={(t) => setPrice(t.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" />
               <TextField label="Warn me when this many are left" value={level} onChangeText={(t) => setLevel(t.replace(/\D/g, ""))} keyboardType="number-pad" />
               <TextField label="What it costs you (₦, for profit)" value={cost} onChangeText={(t) => setCost(t.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" />
-              <Text style={salonStyles.hint}>Your cost price is used to work out profit. Staff never see it.</Text>
+              <Text style={salonStyles.hint}>A new selling price applies to future sales and to the online shop. Sales already made keep the price they were sold at. Your cost price is used to work out profit, and staff never see it.</Text>
               <Button
                 title="Save"
                 icon="check"
@@ -197,6 +200,7 @@ function StockRow({ item, open, onToggle }: { item: StockItem; open: boolean; on
                 onPress={() => {
                   setProblem(null);
                   if (level.trim() === "") return setProblem("Enter the warning number.");
+                  if (price.trim() === "" || Number(price) <= 0) return setProblem("Enter the selling price.");
                   doLimits.mutate();
                 }}
               />

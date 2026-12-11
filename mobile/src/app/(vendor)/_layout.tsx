@@ -5,6 +5,7 @@ import { ColorValue } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ordersService } from "../../services/orders";
+import { isSalonCategory } from "../../services/salon";
 import { vendorService } from "../../services/vendor";
 import { needsAction } from "../../services/vendor";
 import { colors, fonts } from "../../theme";
@@ -26,7 +27,7 @@ export default function VendorTabsLayout() {
   // Every shop gets a till: "Salon" for a Beauty & Salon shop, "Till" for any other.
   const shops = useQuery({ queryKey: ["my-shops"], queryFn: vendorService.myShops });
   const hasShop = (shops.data ?? []).length > 0;
-  const isSalon = (shops.data ?? []).some((s) => s.category === "beauty");
+  const isSalon = (shops.data ?? []).some((s) => isSalonCategory(s.category));
 
   return (
     <Tabs

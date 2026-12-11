@@ -173,6 +173,7 @@ class CountSerializer(serializers.Serializer):
 class StockLimitsSerializer(serializers.Serializer):
     low_stock_threshold = serializers.IntegerField(min_value=0, required=False)
     cost_price = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
+    price = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
 
 
 class StaffSellSerializer(serializers.Serializer):
@@ -186,3 +187,60 @@ class StaffSellSerializer(serializers.Serializer):
     customer_phone = serializers.CharField(required=False, allow_blank=True, max_length=30, default="")
     lines = SellLine(many=True)
     payments = PaymentInSerializer(many=True)
+
+
+class FrontDeskCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=120)
+    phone = serializers.CharField(required=False, allow_blank=True, max_length=30, default="")
+    email = serializers.EmailField()
+    password = serializers.CharField(min_length=8, max_length=128, write_only=True)
+
+
+class FrontDeskLoginSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField(min_length=8, max_length=128, write_only=True)
+
+
+class FrontDeskOutSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    phone = serializers.CharField()
+    is_active = serializers.BooleanField()
+    email = serializers.SerializerMethodField()
+
+    def get_email(self, obj):
+        return obj.user.email if obj.user_id else ""
+
+
+class DeskSellSerializer(serializers.Serializer):
+    """A receptionist's sale. There is no price field: she can only sell at the listed price."""
+
+    class DeskLine(serializers.Serializer):
+        service = serializers.UUIDField(required=False)
+        catalog_product = serializers.UUIDField(required=False)
+        staff = serializers.UUIDField(required=False)
+        quantity = serializers.IntegerField(min_value=1, default=1)
+
+    customer_name = serializers.CharField(required=False, allow_blank=True, max_length=120, default="")
+    customer_phone = serializers.CharField(required=False, allow_blank=True, max_length=30, default="")
+    lines = DeskLine(many=True)
+    payments = PaymentInSerializer(many=True)
+
+
+class DeskLineOutSerializer(serializers.ModelSerializer):
+    """A sale line as the front desk sees it: no commission."""
+
+    staff_name = serializers.CharField(source="staff.name", default=None)
+
+    class Meta:
+        model = JobLine
+        fields = ("id", "kind", "description", "staff_name", "unit_price", "quantity", "line_total")
+
+
+class DeskJobOutSerializer(serializers.ModelSerializer):
+    lines = DeskLineOutSerializer(many=True)
+    payments = PaymentOutSerializer(many=True)
+
+    class Meta:
+        model = Job
+        fields = ("id", "created_at", "customer_name", "total", "status", "lines", "payments")

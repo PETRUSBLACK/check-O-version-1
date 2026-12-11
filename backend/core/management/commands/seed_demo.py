@@ -118,7 +118,7 @@ SHOPS = [
         "slug": "demo-favour-beauty",
         "name": "Favour Beauty Shop",
         "owner": "favour@demo.check-o.ng",
-        "category": BusinessCategory.BEAUTY,
+        "category": BusinessCategory.SALON_SPA,
         "address": "3 Cable Point Road",
         "lat": "6.1830", "lng": "6.7255",
         "delivers": False, "fee": "0.00",

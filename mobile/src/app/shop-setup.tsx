@@ -43,7 +43,8 @@ const WHAT_YOU_SELL: { value: string; label: string; icon: keyof typeof Feather.
   { value: "restaurant", label: "Cooked food", icon: "coffee" },
   { value: "electronics", label: "Phones & electronics", icon: "smartphone" },
   { value: "fashion", label: "Clothes & shoes", icon: "tag" },
-  { value: "beauty", label: "Beauty & hair", icon: "scissors" },
+  { value: "beauty_hair", label: "Beauty & hair", icon: "scissors" },
+  { value: "salon_spa", label: "Salon & spa", icon: "scissors" },
   { value: "health", label: "Health & fitness", icon: "activity" },
   { value: "retail", label: "A bit of everything", icon: "package" },
 ];
